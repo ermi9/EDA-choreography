@@ -45,6 +45,6 @@ class ServiceRunnerTest {
         var step = new StepRunner(name, message -> Map.of("ok", true), (stepId, message) -> List.of("notify"), publisher, trigger);
         var join = new JoinRunner(step, JoinWaits.fixed(2, Duration.ofMinutes(1)),
                 new JoinStateMachine(new InMemoryJoinStateStore()), new InMemoryJoinDeadlines(), trigger, Clock.systemUTC());
-        return new ServiceRunner(step, join, (flow, stepId) -> flow.equals("checkout") && stepId.equals("confirm"));
+        return new ServiceRunner(step, join, (message, stepId) -> message.flowName().equals("checkout") && stepId.equals("confirm"));
     }
 }

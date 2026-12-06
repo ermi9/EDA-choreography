@@ -83,7 +83,7 @@ public final class PlannedRoutes implements NextSteps {
     }
 
     private PlanModel planOf(ChoreographyMessage message) {
-        return plans.forFlow(message.flowName()).orElseThrow(() ->
+        return plans.of(message).orElseThrow(() ->
                 new NoRouteException("there is no plan for flow " + message.flowName()));
     }
 

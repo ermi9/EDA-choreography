@@ -13,13 +13,13 @@ public final class ServiceRunner {
 
     private final StepRunner step;
     private final JoinRunner join;
-    private final BiPredicate<String, String> isJoin;
+    private final BiPredicate<ChoreographyMessage, String> isJoin;
 
     /**
      * @param join   the join this service runs where its step joins branches; built on {@code step}
-     * @param isJoin whether a step of a flow, given as (flow name, step id), is a join
+     * @param isJoin whether a step, given as (a message of the instance, step id), is a join in that instance's flow
      */
-    public ServiceRunner(StepRunner step, JoinRunner join, BiPredicate<String, String> isJoin) {
+    public ServiceRunner(StepRunner step, JoinRunner join, BiPredicate<ChoreographyMessage, String> isJoin) {
         this.step = Objects.requireNonNull(step, "step");
         this.join = Objects.requireNonNull(join, "join");
         this.isJoin = Objects.requireNonNull(isJoin, "isJoin");
@@ -72,6 +72,6 @@ public final class ServiceRunner {
 
     private boolean joins(ChoreographyMessage message) {
         var addressed = message.step() != null ? message.step() : step.stepId();
-        return isJoin.test(message.flowName(), addressed);
+        return isJoin.test(message, addressed);
     }
 }

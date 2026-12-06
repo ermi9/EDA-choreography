@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -28,6 +29,9 @@ import java.util.stream.Collectors;
  *
  * @param correlationId the choreography instance
  * @param flowName      the flow whose plan this instance runs
+ * @param flowVersion   the version of that flow the instance started on, or {@code null} for
+ *                      whatever version is stored now. A flow can be changed while instances of
+ *                      it run; each keeps the version it started on to its end.
  * @param input         the request that started the instance, as a JSON object; never changes
  * @param trace         every step executed so far, as a well-formed DAG
  * @param results       each step's result as a JSON object, keyed by the producing entry's {@code resultRef}
@@ -38,6 +42,7 @@ import java.util.stream.Collectors;
 public record ChoreographyMessage(
         String correlationId,
         String flowName,
+        String flowVersion,
         Map<String, Object> input,
         List<TraceEntry> trace,
         Map<String, Map<String, Object>> results,
@@ -49,6 +54,9 @@ public record ChoreographyMessage(
         input = JsonObjects.copyOf(input);
         trace = List.copyOf(trace);
         results = copyResults(results);
+        if (flowVersion != null && flowVersion.isBlank()) {
+            throw new MalformedMessageException("flowVersion must be non-blank when present");
+        }
         if (step != null && step.isBlank()) {
             throw new MalformedMessageException("step must be non-blank when present");
         }
@@ -74,12 +82,17 @@ public record ChoreographyMessage(
             Map<String, Object> input,
             List<TraceEntry> trace,
             Map<String, Map<String, Object>> results) {
-        this(correlationId, flowName, input, trace, results, null);
+        this(correlationId, flowName, null, input, trace, results, null);
     }
 
     /** The message that starts a new instance of a flow with the given request, before any step has run. */
     public static ChoreographyMessage start(String correlationId, String flowName, Map<String, ?> input) {
-        return new ChoreographyMessage(correlationId, flowName, JsonObjects.copyOf(input), List.of(), Map.of(), null);
+        return start(correlationId, flowName, null, input);
+    }
+
+    /** The message that starts a new instance on the given version of a flow. */
+    public static ChoreographyMessage start(String correlationId, String flowName, String flowVersion, Map<String, ?> input) {
+        return new ChoreographyMessage(correlationId, flowName, flowVersion, JsonObjects.copyOf(input), List.of(), Map.of(), null);
     }
 
     /**
@@ -108,7 +121,7 @@ public record ChoreographyMessage(
         nextTrace.add(entry);
         var nextResults = new HashMap<>(results);
         nextResults.put(entry.resultRef(), JsonObjects.copyOf(result));
-        return new ChoreographyMessage(correlationId, flowName, input, nextTrace, nextResults, null);
+        return new ChoreographyMessage(correlationId, flowName, flowVersion, input, nextTrace, nextResults, null);
     }
 
     /**
@@ -129,7 +142,7 @@ public record ChoreographyMessage(
         var id = entryId(stepId, parents, "|failed");
         var nextTrace = new ArrayList<>(trace);
         nextTrace.add(TraceEntry.failed(id, correlationId, stepId, parents.toArray(String[]::new)).runBy(service));
-        return new ChoreographyMessage(correlationId, flowName, input, nextTrace, results, null);
+        return new ChoreographyMessage(correlationId, flowName, flowVersion, input, nextTrace, results, null);
     }
 
     /**
@@ -145,7 +158,7 @@ public record ChoreographyMessage(
         var id = entryId(stepId, parents, "|skipped");
         var nextTrace = new ArrayList<>(trace);
         nextTrace.add(TraceEntry.skipped(id, correlationId, stepId, parents.toArray(String[]::new)).runBy(service));
-        return new ChoreographyMessage(correlationId, flowName, input, nextTrace, results, null);
+        return new ChoreographyMessage(correlationId, flowName, flowVersion, input, nextTrace, results, null);
     }
 
     /**
@@ -162,7 +175,7 @@ public record ChoreographyMessage(
         var nextTrace = new ArrayList<>(trace);
         nextTrace.add(TraceEntry.uncertain(id, correlationId, stepId, entryIdFor(stepId), parents.toArray(String[]::new))
                 .runBy(service));
-        return new ChoreographyMessage(correlationId, flowName, input, nextTrace, results, null);
+        return new ChoreographyMessage(correlationId, flowName, flowVersion, input, nextTrace, results, null);
     }
 
     /**
@@ -193,6 +206,7 @@ public record ChoreographyMessage(
         for (var branch : branches) {
             if (!branch.correlationId.equals(first.correlationId)
                     || !branch.flowName.equals(first.flowName)
+                    || !Objects.equals(branch.flowVersion, first.flowVersion)
                     || !branch.input.equals(first.input)) {
                 throw new MalformedMessageException("cannot merge a branch of " + branch.correlationId
                         + " (" + branch.flowName + ") into " + first.correlationId + " (" + first.flowName + ")");
@@ -206,12 +220,12 @@ public record ChoreographyMessage(
             branch.results.forEach(results::putIfAbsent);
         }
         return new ChoreographyMessage(
-                first.correlationId, first.flowName, first.input, List.copyOf(entries.values()), results, null);
+                first.correlationId, first.flowName, first.flowVersion, first.input, List.copyOf(entries.values()), results, null);
     }
 
     /** This message, addressed to the given plan step. */
     public ChoreographyMessage addressedTo(String step) {
-        return new ChoreographyMessage(correlationId, flowName, input, trace, results, step);
+        return new ChoreographyMessage(correlationId, flowName, flowVersion, input, trace, results, step);
     }
 
     /** Whether any step of this instance has failed, or may have. */

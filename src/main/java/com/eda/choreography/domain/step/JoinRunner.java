@@ -128,7 +128,7 @@ public final class JoinRunner {
             // The failed step marked the fork already, unless it could not reach the flag.
             step.markForkFailed(key);
         }
-        var wait = waits.forJoin(branch.flowName(), stepId());
+        var wait = waits.forJoin(branch, stepId());
         var outcome = joins.arrive(new BranchArrival(key, branchOf(branch, leaf), wait.expectedBranches(), branch));
         if (outcome.decision() == Decision.LATE) {
             compensations.trigger(branch, "join-late:" + leaf.id(), undoneByTimeout(outcome.state()));
