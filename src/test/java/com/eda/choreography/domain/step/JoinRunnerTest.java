@@ -355,7 +355,7 @@ class JoinRunnerTest {
     @Test
     void aJoinServingSeveralFlowsWaitsAsEachFlowSays() {
         // "returns" forks three ways and waits a minute; "checkout" forks two ways and waits five.
-        var waits = (JoinWaits) (flowName, joinStep) -> flowName.equals("returns")
+        var waits = (JoinWaits) (branch, joinStep) -> branch.flowName().equals("returns")
                 ? new JoinWait(3, Duration.ofMinutes(1))
                 : new JoinWait(2, TIMEOUT);
         var shared = new JoinRunner(

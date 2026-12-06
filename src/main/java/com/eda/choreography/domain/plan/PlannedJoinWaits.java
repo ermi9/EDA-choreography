@@ -1,5 +1,6 @@
 package com.eda.choreography.domain.plan;
 
+import com.eda.choreography.domain.message.ChoreographyMessage;
 import com.eda.choreography.domain.step.JoinWait;
 import com.eda.choreography.domain.step.JoinWaits;
 import java.time.Duration;
@@ -19,18 +20,18 @@ public final class PlannedJoinWaits implements JoinWaits {
         this.defaultTimeout = Objects.requireNonNull(defaultTimeout, "defaultTimeout");
     }
 
-    /** Whether a step of a flow is a join; a flow without a plan has none. */
-    public boolean isJoin(String flowName, String step) {
-        return plans.forFlow(flowName)
+    /** Whether a step is a join in the flow a message's instance runs; a flow without a plan has none. */
+    public boolean isJoin(ChoreographyMessage message, String step) {
+        return plans.of(message)
                 .flatMap(plan -> plan.node(step))
                 .map(node -> node.kind() == PlanNode.Kind.JOIN)
                 .orElse(false);
     }
 
     @Override
-    public JoinWait forJoin(String flowName, String joinStep) {
-        var plan = plans.forFlow(flowName).orElseThrow(() ->
-                new NoRouteException("there is no plan for flow " + flowName));
+    public JoinWait forJoin(ChoreographyMessage branch, String joinStep) {
+        var plan = plans.of(branch).orElseThrow(() ->
+                new NoRouteException("there is no plan for flow " + branch.flowName()));
         return new JoinWait(plan.expectedBranches(joinStep), plan.joinTimeout().orElse(defaultTimeout));
     }
 }

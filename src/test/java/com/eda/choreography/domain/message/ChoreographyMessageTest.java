@@ -32,6 +32,26 @@ class ChoreographyMessageTest {
     }
 
     @Test
+    void theFlowVersionAnInstanceStartedOnStaysWithItsMessages() {
+        var started = ChoreographyMessage.start(CORRELATION, FLOW, "v1", REQUEST);
+
+        var later = started.recordStep("A", RESERVED).recordFailure("B", "pricing").addressedTo("C");
+
+        assertThat(later.flowVersion()).isEqualTo("v1");
+        assertThat(ChoreographyMessage.start(CORRELATION, FLOW, REQUEST).flowVersion()).isNull();
+    }
+
+    @Test
+    void branchesOfDifferentFlowVersionsCannotBeMerged() {
+        var mine = ChoreographyMessage.start(CORRELATION, FLOW, "v1", Map.of()).recordStep("A", RESERVED);
+        var other = ChoreographyMessage.start(CORRELATION, FLOW, "v2", Map.of()).recordStep("A", RESERVED);
+
+        assertThat(ChoreographyMessage.merge(List.of(mine, mine)).flowVersion()).isEqualTo("v1");
+        assertThatThrownBy(() -> ChoreographyMessage.merge(List.of(mine, other)))
+                .isInstanceOf(MalformedMessageException.class);
+    }
+
+    @Test
     void theFirstStepIsARootEntryWhoseResultTravelsUnderItsResultRef() {
         var message = ChoreographyMessage.start(CORRELATION, FLOW, Map.of()).recordStep("A", RESERVED);
 

@@ -30,6 +30,14 @@ class MessageWireFormatTest {
     }
 
     @Test
+    void theFlowVersionSurvivesTheWire() {
+        var pinned = ChoreographyMessage.start("order-42", "checkout", "3f2a9c1b0d4e", Map.of()).recordStep("A", Map.of());
+        var bytes = MessageWireFormat.serializer().serialize(TOPIC, new RecordHeaders(), pinned);
+
+        assertThat(MessageWireFormat.deserializer().deserialize(TOPIC, new RecordHeaders(), bytes)).isEqualTo(pinned);
+    }
+
+    @Test
     void aFailedStepSurvivesTheWire() {
         var failed = message.recordFailure("C");
         var bytes = MessageWireFormat.serializer().serialize(TOPIC, new RecordHeaders(), failed);
@@ -82,7 +90,7 @@ class MessageWireFormatTest {
         var bytes = MessageWireFormat.serializer().serialize(TOPIC, new RecordHeaders(), message);
         var json = JsonMapper.builder().build().readTree(bytes);
 
-        assertThat(json.propertyNames()).containsExactlyInAnyOrder("correlationId", "flowName", "input", "trace", "results", "step");
+        assertThat(json.propertyNames()).containsExactlyInAnyOrder("correlationId", "flowName", "flowVersion", "input", "trace", "results", "step");
         assertThat(json.get("trace").get(0).propertyNames()).containsExactlyInAnyOrder(
                 "id", "parents", "correlationId", "stepId", "service", "outcome", "resultRef");
         assertThat(json.get("trace").get(1).get("parents").get(0).asString())
