@@ -10,10 +10,17 @@ import java.util.concurrent.ConcurrentHashMap;
 class InMemoryFlowStore implements FlowStore {
 
     final Map<String, String> flows = new ConcurrentHashMap<>();
+    final Map<String, String> versions = new ConcurrentHashMap<>();
 
     @Override
     public void save(String name, String bpmn) {
+        versions.put(name + '@' + FlowVersion.of(bpmn), bpmn);
         flows.put(name, bpmn);
+    }
+
+    @Override
+    public Optional<String> find(String name, String version) {
+        return Optional.ofNullable(versions.get(name + '@' + version));
     }
 
     @Override
