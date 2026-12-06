@@ -63,36 +63,36 @@
 <div id="canvas"></div>
 <aside>
   <h1>Choreography flow editor</h1>
-  <p class="hint">Draw tasks, exclusive gateways (choices) and parallel gateways (fork and join). Pick each task's service from the catalog. Then save the flow and run it.</p>
+  <p class="hint">Draw tasks, choices (the diamond with an X) and forks and joins (the diamond with a +). Pick a service for each task from the list. Then save the flow and run it. You can change a saved flow at any time: runs that already started keep the old version.</p>
 
-  <h2>Scenarios</h2>
+  <h2>Examples</h2>
   <div class="row"><select id="scenario"></select><button class="secondary" id="load-scenario">Load</button></div>
   <p class="hint" id="scenario-note"></p>
 
   <h2>Flow</h2>
   <label for="flow-name">Name</label>
   <input id="flow-name" value="my-flow" pattern="[A-Za-z0-9._-]+">
-  <label for="join-timeout">Join timeout (ISO-8601, e.g. PT30S)</label>
-  <input id="join-timeout" placeholder="default of the engine">
-  <label for="max-iterations">Loop limit (runs of one step)</label>
-  <input id="max-iterations" type="number" min="1" placeholder="default of the engine">
+  <label for="join-timeout">How long a join waits (e.g. PT30S = 30 seconds)</label>
+  <input id="join-timeout" placeholder="engine default">
+  <label for="max-iterations">Loop limit (how often one step may run)</label>
+  <input id="max-iterations" type="number" min="1" placeholder="engine default">
   <div class="row"><button id="save">Save</button><button class="secondary" id="new">New</button></div>
-  <label for="stored">Stored flows</label>
+  <label for="stored">Saved flows</label>
   <div class="row"><select id="stored"></select><button class="secondary" id="load">Load</button></div>
 
   <h2>Selected element</h2>
   <p class="hint" id="selected">Nothing selected.</p>
   <div id="task-panel" hidden>
-    <label>Service, from the discovery catalog (green = live)</label>
+    <label>Service (green = running now)</label>
     <ul class="catalog" id="catalog"></ul>
-    <label for="custom-service">Or a service that does not exist yet (late-bound)</label>
+    <label for="custom-service">Or a service that is not running yet (the flow waits for it)</label>
     <div class="row"><input id="custom-service" placeholder="e.g. fraud-check"><button class="secondary" id="apply-custom">Use</button></div>
     <div id="spec-panel" hidden></div>
   </div>
   <div id="flow-panel" hidden>
-    <label for="condition">Condition on the previous task's result (SpEL)</label>
+    <label for="condition">Condition: when to take this path, based on the result of the task before</label>
     <input id="condition" placeholder="#result['amount'] > 1000">
-    <label><input type="checkbox" id="is-default" style="width:auto"> The choice's default path</label>
+    <label><input type="checkbox" id="is-default" style="width:auto"> Take this path when no condition is true</label>
     <div class="row"><button class="secondary" id="apply-condition">Apply</button></div>
   </div>
 
@@ -199,10 +199,10 @@ function renderSpec(name, spec) {
   if (choreography) {
     const step = choreography.step || {};
     const undo = choreography.undo || {};
-    html += '<div style="margin-top:6px"><b>Step</b> <span class="muted">read from</span> <code>' + esc(step.topic) + '</code></div>';
+    html += '<div style="margin-top:6px"><b>Step</b> <span class="muted">gets its work from</span> <code>' + esc(step.topic) + '</code></div>';
     if (step.result) { html += '<div>Result fields a condition can test as <code>#result[...]</code>:</div>' + fieldList(spec, step.result); }
-    if (step.input) { html += '<div>Input fields that steer it:</div>' + fieldList(spec, step.input); }
-    html += '<div><b>Undo</b> <span class="muted">read from</span> <code>' + esc(undo.topic) + '</code>'
+    if (step.input) { html += '<div>Request fields it reads:</div>' + fieldList(spec, step.input); }
+    html += '<div><b>Undo</b> <span class="muted">gets its work from</span> <code>' + esc(undo.topic) + '</code>'
       + (undo.description ? ' <span class="muted">' + esc(undo.description) + '</span>' : '') + '</div>';
   }
   const operations = [];
@@ -215,7 +215,7 @@ function renderSpec(name, spec) {
     }
   }
   html += '<div style="margin-top:6px"><b>HTTP operations</b></div>' + (operations.length ? '<ul>' + operations.join('') + '</ul>' : '<div class="muted">none</div>');
-  html += '<a href="' + esc(API + '/api/catalog/' + encodeURIComponent(name) + '/openapi') + '" target="_blank" rel="noopener">Raw spec (JSON)</a>';
+  html += '<a href="' + esc(API + '/api/catalog/' + encodeURIComponent(name) + '/openapi') + '" target="_blank" rel="noopener">API description (JSON)</a>';
   return html;
 }
 
@@ -223,15 +223,15 @@ async function showSpec(name) {
   const panel = $('spec-panel');
   if (!name || !catalog[name]) { panel.hidden = true; return; }
   panel.hidden = false;
-  if (!catalog[name].hasSpec) { panel.innerHTML = '<span class="muted">' + esc(name) + ' registered no OpenAPI spec.</span>'; return; }
-  panel.innerHTML = '<span class="muted">Loading the spec of ' + esc(name) + '…</span>';
+  if (!catalog[name].hasSpec) { panel.innerHTML = '<span class="muted">' + esc(name) + ' has no API description.</span>'; return; }
+  panel.innerHTML = '<span class="muted">Loading the API description of ' + esc(name) + '…</span>';
   try {
     specs[name] = specs[name] || await api('GET', '/api/catalog/' + encodeURIComponent(name) + '/openapi');
     if (typeof specs[name] !== 'object') { throw new Error('the spec is not JSON'); }
     panel.innerHTML = renderSpec(name, specs[name]);
   } catch (e) {
     delete specs[name];
-    panel.innerHTML = '<span class="error">Could not load the spec of ' + esc(name) + ': ' + esc(e.message) + '</span>';
+    panel.innerHTML = '<span class="error">Could not load the API description of ' + esc(name) + ': ' + esc(e.message) + '</span>';
   }
 }
 
@@ -264,21 +264,21 @@ async function loadCatalog() {
         const tag = document.createElement('span');
         tag.className = 'api-tag';
         tag.textContent = 'API';
-        tag.title = 'This service registered an OpenAPI spec';
+        tag.title = 'This service has an API description';
         item.append(tag);
       }
       item.onclick = () => useService(service.name);
       $('catalog').append(item);
     }
-    if (!services.length) { $('catalog').innerHTML = '<li>Discovery knows no services yet.</li>'; }
-  } catch (e) { say('Catalog: ' + e.message, 'error'); }
+    if (!services.length) { $('catalog').innerHTML = '<li>No services are running yet.</li>'; }
+  } catch (e) { say('Service list: ' + e.message, 'error'); }
 }
 
 async function loadStoredNames() {
   try {
     const names = await api('GET', '/api/flows');
     $('stored').innerHTML = names.map(name => '<option>' + name + '</option>').join('');
-  } catch (e) { say('Stored flows: ' + e.message, 'error'); }
+  } catch (e) { say('Saved flows: ' + e.message, 'error'); }
 }
 
 $('new').onclick = newDiagram;
@@ -305,61 +305,61 @@ $('load').onclick = async () => {
 
 // Flows of the sample services (ermi9/sample-services), offered only when the engine has them stored.
 const realScenarios = [
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: the last step fails, everything is undone', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Graz', installments: 2, faults: [{ at: 'Task_loyalty_bonus', kind: 'error' }] }, note: 'The bonus is uncertain, since an error does not say whether the work was done, so it is undone first. Then the order, both branches, the points, both installments and the stock.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: no courier, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Atlantis', installments: 2 }, note: 'No courier serves Atlantis. What ran on the other branch is undone, then the points, both installments and the stock.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: loop hits its limit, undo', input: { customer: 'ada', sku: 'pen', quantity: 7, installments: 7 }, note: 'Seven installments where five are allowed. All five charges are undone, then the stock.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: second installment fails, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, installments: 3, faults: [{ at: 'Task_charge', kind: 'error', visit: 2 }] }, note: 'The second charge is uncertain, so it is undone too, then the first, then the stock.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: the reply to the charge is lost, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'Task_charge', kind: 'lost-reply' }] }, note: 'The charge is made but never confirmed. It is uncertain, and undone. Takes about 30 s.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: a late branch misses the join, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'Task_book', kind: 'slow', ms: 9000 }] }, note: 'The courier takes 9 s and the join waits 6 s. The join gives up, and the late branch undoes its own booking.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: giftwrap never comes, undo', input: { customer: 'ada', sku: 'lamp', quantity: 10 }, note: 'A large order needs the giftwrap service. If nobody registers it within 30 s, the stock goes back.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: an undo keeps failing and is parked', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'Task_loyalty_bonus', kind: 'error' }, { at: 'Task_book', kind: 'undo-error', times: 6 }] }, note: 'Undoing the courier fails for 20 s, so after about 35 s the run is parked and the steps before it wait. Then press "try the parked undo again" below.' },
-  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: everything succeeds', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Graz', installments: 2 }, note: 'Two installments, and a second courier for Graz.' },
-  { flow: 'charge-and-reward-then-ship-then-aftercare-two-forks', title: 'two forks in a row: the last step fails, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'orders', kind: 'error' }] }, note: 'The second fork is undone, then the courier, then the first fork, then the stock.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: the last step fails, everything is undone', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Graz', installments: 2, faults: [{ at: 'Task_loyalty_bonus', kind: 'error' }] }, note: 'The bonus step fails with an error. An error does not tell us if the work was done, so the bonus is undone first, to be safe. Then the order, both branches, the points, both payments and the stock.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: no delivery company, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Atlantis', installments: 2 }, note: 'No delivery company goes to Atlantis. What ran on the other branch is undone, then the points, both payments and the stock.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: the loop runs too often, undo', input: { customer: 'ada', sku: 'pen', quantity: 7, installments: 7 }, note: 'The customer wants to pay in 7 parts, but only 5 are allowed. All 5 payments are undone, then the stock.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: the second payment fails, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, installments: 3, faults: [{ at: 'Task_charge', kind: 'error', visit: 2 }] }, note: 'We do not know if the second payment went through, so it is undone too, to be safe. Then the first, then the stock.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: the reply to the charge is lost, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'Task_charge', kind: 'lost-reply' }] }, note: 'The payment is made, but the answer never arrives. We do not know if it went through, so it is undone. Takes about 30 s.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: a late branch misses the join, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'Task_book', kind: 'slow', ms: 9000 }] }, note: 'Booking the delivery takes 9 s, but the join waits only 6 s. The join gives up, and the late branch undoes its own booking.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: gift wrapping never starts, undo', input: { customer: 'ada', sku: 'lamp', quantity: 10 }, note: 'A large order needs the gift wrapping service, which is not running. The flow waits 30 s for it, then the stock goes back.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: an undo keeps failing, the run stops', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'Task_loyalty_bonus', kind: 'error' }, { at: 'Task_book', kind: 'undo-error', times: 6 }] }, note: 'Cancelling the delivery fails for 20 s. After about 35 s the run stops, and the steps before it wait. Then press "Try the undo again" below.' },
+  { flow: 'order-with-giftwrap-installments-and-parallel-delivery', title: 'all in one: everything succeeds', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Graz', installments: 2 }, note: 'Paid in 2 parts, and a second delivery company for Graz.' },
+  { flow: 'charge-and-reward-then-ship-then-aftercare-two-forks', title: 'two forks in a row: the last step fails, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'orders', kind: 'error' }] }, note: 'The second fork is undone, then the delivery, then the first fork, then the stock.' },
   { flow: 'charge-and-reward-then-ship-then-aftercare-two-forks', title: 'two forks in a row: eve cannot pay, undo', input: { customer: 'eve', sku: 'pen', quantity: 2 }, note: 'The charge is refused in the first fork. The second fork is never reached.' },
   { flow: 'charge-and-reward-then-ship-then-aftercare-two-forks', title: 'two forks in a row: everything succeeds', input: { customer: 'ada', sku: 'pen', quantity: 2 }, note: 'Both joins fire once.' },
-  { flow: 'checkout', title: 'checkout: no courier, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Atlantis' }, note: 'No courier serves Atlantis. The charge on the other branch is undone, then the stock.' },
+  { flow: 'checkout', title: 'checkout: no delivery company, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Atlantis' }, note: 'No delivery company goes to Atlantis. The payment on the other branch is undone, then the stock.' },
   { flow: 'checkout', title: 'checkout: the order is not confirmed, undo', input: { customer: 'ada', sku: 'pen', quantity: 2, faults: [{ at: 'orders', kind: 'error' }] }, note: 'The step after the join fails. Both branches are undone, then the stock.' },
-  { flow: 'checkout', title: 'checkout: everything succeeds', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Graz' }, note: 'Charge and points run while the courier is booked.' },
-  { flow: 'installments', title: 'installments: loop hits its limit, undo', input: { customer: 'ada', sku: 'pen', quantity: 7, installments: 7 }, note: 'Every charge is undone, latest first, then the stock.' },
-  { flow: 'pickup', title: 'pickup: eve cannot pay, undo', input: { customer: 'eve', sku: 'pen', quantity: 2 }, note: 'A refusal is not retried. The stock goes back.' },
-  { flow: 'gift', title: 'gift: giftwrap never comes, undo', input: { customer: 'ada', sku: 'pen', quantity: 2 }, note: 'The flow waits 30 s for a service nobody registered, then the stock goes back.' }
+  { flow: 'checkout', title: 'checkout: everything succeeds', input: { customer: 'ada', sku: 'pen', quantity: 2, city: 'Graz' }, note: 'Payment and points run while the delivery is booked.' },
+  { flow: 'installments', title: 'installments: the loop runs too often, undo', input: { customer: 'ada', sku: 'pen', quantity: 7, installments: 7 }, note: 'Every payment is undone, newest first, then the stock.' },
+  { flow: 'pickup', title: 'pickup: eve cannot pay, undo', input: { customer: 'eve', sku: 'pen', quantity: 2 }, note: 'A refused payment is not tried again. The stock goes back.' },
+  { flow: 'gift', title: 'gift: gift wrapping never starts, undo', input: { customer: 'ada', sku: 'pen', quantity: 2 }, note: 'The flow waits 30 s for a service that is not running, then the stock goes back.' }
 ];
 
 // Flows in deploy/flows, each with a request that shows one behaviour of the runtime.
 const demoScenarios = [
-  { flow: 'order', title: 'order: large order is reviewed', input: { amount: 5000 }, note: 'The choice after assess takes the review path; pay and ship run in parallel and join at confirm.' },
-  { flow: 'order', title: 'order: small order skips review', input: { amount: 20 }, note: 'The condition #result[\'amount\'] > 1000 is false, so the default path goes straight to reserve.' },
-  { flow: 'order', title: 'order: ship fails, undo', input: { amount: 20, failAt: 'ship' }, note: 'ship fails inside the fork. The join hears of it, then pay, reserve and assess are undone in reverse order.' },
+  { flow: 'order', title: 'order: large order is reviewed', input: { amount: 5000 }, note: 'The choice after assess takes the review path. pay and ship run at the same time and join at confirm.' },
+  { flow: 'order', title: 'order: small order skips review', input: { amount: 20 }, note: 'The condition #result[\'amount\'] > 1000 is false, so the other path goes straight to reserve.' },
+  { flow: 'order', title: 'order: ship fails, undo', input: { amount: 20, failAt: 'ship' }, note: 'ship fails inside the fork. The join learns this, then pay, reserve and assess are undone, last one first.' },
   { flow: 'wide-fork', title: 'wide-fork: four branches', input: { amount: 5000 }, note: 'One fork into four branches. The join fires once it holds the set {pay, ship, notify, charge}.' },
-  { flow: 'wide-fork', title: 'wide-fork: ship fails, undo', input: { amount: 5000, failAt: 'ship' }, note: 'The three siblings that succeeded are undone together in stage 1, then reserve, then assess.' },
+  { flow: 'wide-fork', title: 'wide-fork: ship fails, undo', input: { amount: 5000, failAt: 'ship' }, note: 'The three other branches that worked are undone together in stage 1, then reserve, then assess.' },
   { flow: 'two-forks', title: 'two-forks: all succeed', input: { amount: 50 }, note: 'Two forks one after the other; the first has a two-step branch.' },
-  { flow: 'two-forks', title: 'two-forks: notify fails, undo', input: { amount: 50, failAt: 'notify' }, note: 'Five stages, read off the trace: review, reserve, then charge and ship together, then pay, then assess.' },
+  { flow: 'two-forks', title: 'two-forks: notify fails, undo', input: { amount: 50, failAt: 'notify' }, note: 'Five stages, taken from the run history: review, reserve, then charge and ship together, then pay, then assess.' },
   { flow: 'choice-in-branch', title: 'choice-in-branch: reviewed', input: { amount: 5000 }, note: 'A choice inside a branch. The branch still arrives at the join once.' },
-  { flow: 'choice-in-branch', title: 'choice-in-branch: charge fails, undo', input: { amount: 20, failAt: 'charge' }, note: 'review was never run, so it is not in the trace and nothing undoes it.' },
+  { flow: 'choice-in-branch', title: 'choice-in-branch: charge fails, undo', input: { amount: 20, failAt: 'charge' }, note: 'review never ran, so it is not in the run history and nothing undoes it.' },
   { flow: 'join-timeout', title: 'join-timeout: in time', input: { amount: 10 }, note: 'Both branches reach the join well within its 3 s timeout.' },
   { flow: 'join-timeout', title: 'join-timeout: long branch is late', input: { amount: 10, delayMs: 2000 }, note: 'Each step takes 2 s. The join gives up 3 s after pay arrives and undoes what arrived; the late branch then undoes its own steps.' },
-  { flow: 'retry-loop', title: 'retry-loop: three rounds', input: { rounds: 3 }, note: 'reserve and review run until review has run 3 times, then notify. Each round is a new entry of the trace.' },
-  { flow: 'retry-loop', title: 'retry-loop: review fails in round 2, undo', input: { rounds: 3, failAt: 'review', failAtVisit: 2 }, note: 'Both rounds are undone, latest first: reserve of round 2, then review and reserve of round 1, then assess.' },
-  { flow: 'retry-loop', title: 'retry-loop: never approved, hits its limit', input: { rounds: 10 }, note: 'The flow allows each step 4 runs. reserve would run a 5th time, so it fails and all four rounds are undone.' },
+  { flow: 'retry-loop', title: 'retry-loop: three rounds', input: { rounds: 3 }, note: 'reserve and review run until review has run 3 times, then notify. Each round is a new line in the run history.' },
+  { flow: 'retry-loop', title: 'retry-loop: review fails in round 2, undo', input: { rounds: 3, failAt: 'review', failAtVisit: 2 }, note: 'Both rounds are undone, newest first: reserve of round 2, then review and reserve of round 1, then assess.' },
+  { flow: 'retry-loop', title: 'retry-loop: never approved, runs too often', input: { rounds: 10 }, note: 'The flow allows each step 4 runs. reserve would run a 5th time, so it fails and all four rounds are undone.' },
   { flow: 'sale', title: 'sale: seller notice fails, undo', input: { failAt: 'Task_seller' }, note: 'A linear flow where one service, notify, runs two steps. The second fails; charge and the first notify are undone.' },
   { flow: 'showcase', title: 'showcase: small order', input: { amount: 20 }, note: 'Review is skipped, reserve runs once, pay and ship run in parallel and join at confirm, notify runs twice.' },
   { flow: 'showcase', title: 'showcase: large express order, two rounds', input: { amount: 5000, rounds: 2, express: true }, note: 'Review runs, reserve goes round twice, and the choice inside the ship branch adds charge.' },
-  { flow: 'showcase', title: 'showcase: charge fails in the branch, undo', input: { amount: 5000, rounds: 2, express: true, failAt: 'charge' }, note: 'pay and ship are undone first, then notify, both reserve rounds latest first, review and assess.' },
+  { flow: 'showcase', title: 'showcase: charge fails in the branch, undo', input: { amount: 5000, rounds: 2, express: true, failAt: 'charge' }, note: 'pay and ship are undone first, then notify, both reserve rounds newest first, review and assess.' },
   { flow: 'showcase', title: 'showcase: reserve fails in round 2, undo', input: { amount: 20, rounds: 3, failAt: 'reserve', failAtVisit: 2 }, note: 'Only round 1 of reserve and assess were done, so only they are undone. Nothing after the loop ran.' },
-  { flow: 'showcase', title: 'showcase: loop hits its limit', input: { amount: 20, rounds: 10 }, note: 'The flow allows each step 3 runs. reserve would run a 4th time, so it fails and its three rounds are undone.' },
+  { flow: 'showcase', title: 'showcase: the loop runs too often', input: { amount: 20, rounds: 10 }, note: 'The flow allows each step 3 runs. reserve would run a 4th time, so it fails and its three rounds are undone.' },
   { flow: 'showcase', title: 'showcase: last notify fails after the join', input: { amount: 20, failAt: 'Task_done' }, note: 'Everything ran, so everything is undone: confirm, then both branches, then the steps before the fork.' },
   { flow: 'showcase', title: 'showcase: express branch misses the join', input: { amount: 20, express: true, delayMs: 5000 }, note: 'Each step takes 5 s. The ship branch has one step more, so it arrives over 3 s after pay; the join gives up, and the late branch undoes itself.' },
   { flow: 'fork-skip', title: 'fork-skip: both branches finish', input: { amount: 20 }, note: 'ship on one branch, pay, charge and notify on the other. The join fires once both arrive.' },
-  { flow: 'fork-skip', title: 'fork-skip: ship fails while pay works, charge is skipped', input: { amount: 20, failAt: 'ship', delayMs: 3000 }, note: 'Each step takes 3 s. ship gives up after its retries while pay is still working, and marks the fork failed. charge is skipped (grey) and goes straight to the join, notify is never reached, and only pay and assess are undone.' },
+  { flow: 'fork-skip', title: 'fork-skip: ship fails while pay works, charge is skipped', input: { amount: 20, failAt: 'ship', delayMs: 3000 }, note: 'Each step takes 3 s. ship tries a few times, gives up while pay is still working, and marks the fork as failed. charge is skipped (grey) and goes straight to the join, notify never runs, and only pay and assess are undone.' },
   { flow: 'fork-skip', title: 'fork-skip: ship fails after the long branch finished', input: { amount: 20, failAt: 'ship' }, note: 'No delay, so pay, charge and notify are done before ship gives up. Nothing is left to skip: all three are undone, then assess. Only steps not started yet can be skipped.' },
-  { flow: 'showcase', title: 'showcase: gift needs a service nobody runs', input: { amount: 20, gift: true }, note: 'wrap is late-bound and never registers. confirm waits 30 s for it, then wrap counts as failed and everything is undone.' }
+  { flow: 'showcase', title: 'showcase: gift needs a service that is not running', input: { amount: 20, gift: true }, note: 'wrap is a service that is not running. confirm waits 30 s for it, then wrap counts as failed and everything is undone.' }
 ];
 
 let scenarios = [];
 
 async function offerScenarios() {
   const stored = await api('GET', '/api/flows');
-  for (const [label, group] of [['Real services', realScenarios], ['Demo services', demoScenarios]]) {
+  for (const [label, group] of [['Real services', realScenarios], ['Test services', demoScenarios]]) {
     const offered = group.filter(scenario => stored.includes(scenario.flow));
     if (!offered.length) { continue; }
     const options = document.createElement('optgroup');
@@ -380,7 +380,7 @@ async function loadScenario(scenario) {
 }
 
 $('load-scenario').onclick = async () => {
-  try { await loadScenario(scenarios[$('scenario').value]); } catch (e) { say('Scenario: ' + e.message, 'error'); }
+  try { await loadScenario(scenarios[$('scenario').value]); } catch (e) { say('Example: ' + e.message, 'error'); }
 };
 
 $('save').onclick = async () => {
@@ -392,9 +392,10 @@ $('save').onclick = async () => {
   try {
     const { xml } = await modeler.saveXML({ format: true });
     const saved = await api('PUT', '/api/flows/' + encodeURIComponent(name), xml, 'application/xml');
-    say('Saved ' + name + '. Starts at ' + saved.start + '.' + (saved.lateBound.length ? '\nLate-bound (not in discovery yet): ' + saved.lateBound.join(', ') : ''), 'success');
+    say('Saved ' + name + ' (version ' + saved.version + '). It starts at ' + saved.start + '. New runs use this version; runs that already started keep theirs.'
+        + (saved.lateBound.length ? '\nNot running yet (the flow waits for them): ' + saved.lateBound.join(', ') : ''), 'success');
     loadStoredNames();
-  } catch (e) { say('Rejected: ' + e.message, 'error'); }
+  } catch (e) { say('Not saved: ' + e.message, 'error'); }
 };
 
 $('run').onclick = async () => {
@@ -403,7 +404,7 @@ $('run').onclick = async () => {
   try {
     JSON.parse($('input').value || '{}');
     const { correlationId } = await api('POST', '/api/flows/' + encodeURIComponent(name) + '/runs', $('input').value || '{}', 'application/json');
-    say('Started ' + correlationId + ' …');
+    say('Started run ' + correlationId + ' …');
     clearRun();
     // An instance can be compensated more than once (a join that timed out, then its late
     // branch), so after the first compensation keep watching a little for the next one.
@@ -428,9 +429,9 @@ $('run').onclick = async () => {
 };
 
 function offerUndoAgain(correlationId) {
-  say(correlationId + ': an undo kept failing and is parked.', 'error');
+  say(correlationId + ': an undo keeps failing, so the run stopped and waits for you.', 'error');
   const button = document.createElement('button');
-  button.textContent = 'Try the parked undo again';
+  button.textContent = 'Try the undo again';
   button.onclick = async () => {
     button.disabled = true;
     try {
@@ -478,6 +479,10 @@ function shapesOf(step) {
 
 let painted = [];
 
+// Plain words for what the engine reports.
+const STATUS = { COMPLETED: 'finished', COMPENSATED: 'failed, and the finished steps were compensated', PARKED: 'stopped, an undo keeps failing', RUNNING: 'still running' };
+const OUTCOME = { COMPLETED: 'done', FAILED: 'failed', UNCERTAIN: 'maybe done', SKIPPED: 'skipped', UNDONE: 'undone' };
+
 function clearRun() {
   const canvas = modeler.get('canvas');
   painted.filter(id => modeler.get('elementRegistry').get(id))
@@ -514,23 +519,23 @@ function showRun(run, compensations) {
     const undone = runs.map(entry => undoneAt.get(entry.id)).filter(Boolean)
         .map(at => at.stage + (rounds.length > 1 ? ' (' + at.round + ')' : ''));
     if (runs.some(entry => entry.outcome === 'FAILED')) { paint(step, 'failed', '✗ failed' + times); }
-    else if (runs.some(entry => entry.outcome === 'UNCERTAIN')) { paint(step, 'failed', '? uncertain' + (undone.length ? ', undone · stage ' + undone.join(', ') : '') + times); }
+    else if (runs.some(entry => entry.outcome === 'UNCERTAIN')) { paint(step, 'failed', '? maybe done' + (undone.length ? ', undone · stage ' + undone.join(', ') : '') + times); }
     else if (undone.length) { paint(step, 'undone', '↶ undone · stage ' + undone.join(', ') + times); }
     // Skipped only when no run of the step did any work: its fork had already failed.
     else if (runs.every(entry => entry.outcome === 'SKIPPED')) { paint(step, 'skipped', '⤼ skipped' + times); }
     else { paint(step, 'done', '✓ done' + times); }
   });
 
-  say(run.correlationId + ': ' + run.status, run.status === 'COMPLETED' ? 'success' : 'error');
+  say(run.correlationId + ': ' + (STATUS[run.status] || run.status), run.status === 'COMPLETED' ? 'success' : 'error');
   const rows = [...entries.values()].map(entry => {
     const undone = undoneAt.get(entry.id);
     const outcome = undone ? 'UNDONE' : entry.outcome;
-    return '<tr><td>' + entry.step + '</td><td>' + entry.service + '</td><td class="' + outcome + '">' + outcome + '</td><td>' + entry.parents.length + '</td></tr>';
+    return '<tr><td>' + entry.step + '</td><td>' + entry.service + '</td><td class="' + outcome + '">' + (OUTCOME[outcome] || outcome) + '</td></tr>';
   }).join('');
-  let html = '<table><tr><th>Step</th><th>Service</th><th>Outcome</th><th>Parents</th></tr>' + rows + '</table>';
+  let html = '<table><tr><th>Step</th><th>Service</th><th>Result</th></tr>' + rows + '</table>';
   rounds.forEach((stages, i) => {
     html += '<h2>' + (rounds.length > 1 ? 'Compensation ' + (i + 1) : 'Compensation order') + '</h2><ol class="stages">'
-        + stages.map(stage => '<li>' + stage.map(entry => entry.step).join(', ') + (stage.length > 1 ? ' <span class="hint">(in parallel)</span>' : '') + '</li>').join('')
+        + stages.map(stage => '<li>' + stage.map(entry => entry.step).join(', ') + (stage.length > 1 ? ' <span class="hint">(at the same time)</span>' : '') + '</li>').join('')
         + '</ol>';
   });
   $('run-result').innerHTML = html;
@@ -538,7 +543,7 @@ function showRun(run, compensations) {
 
 loadCatalog();
 loadStoredNames();
-newDiagram().then(offerScenarios).then(() => loadScenario(scenarios[0])).catch(() => say('Draw a flow, or load a stored one.'));
+newDiagram().then(offerScenarios).then(() => loadScenario(scenarios[0])).catch(() => say('Draw a flow, or load a saved one.'));
 setInterval(loadCatalog, 10000);
 </script>
 </body>
