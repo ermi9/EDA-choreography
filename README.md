@@ -24,7 +24,7 @@ publish new ones. This scales and decouples well, but it raises a hard question:
 something fails halfway, who knows what has to be undone, and in what order?**
 
 The question gets harder with parallelism. When a workflow forks into branches and one branch
-fails, the sibling branches that already succeeded must be undone too. And the steps before
+fails, the other branches that already succeeded must be undone too. And the steps before
 the fork must be undone only after all of them.
 
 ## My contribution: fork-aware compensation without a coordinator
@@ -35,14 +35,14 @@ a list. When a failure happens, I rebuild the graph from the message alone and u
 completed steps in **reverse topological order**:
 
 - a step is undone only after everything that came after it has been undone;
-- parallel siblings have no order among themselves, so they can be undone concurrently;
+- parallel branches have no order among themselves, so they can be undone at the same time;
 - the step that failed has nothing to undo.
 
 ```mermaid
 flowchart LR
     subgraph Forward execution
         A[A: reserve] --> B[B: charge card]
-        A --> C[C: book courier]
+        A --> C[C: book delivery]
         A --> D[D: notify warehouse]
     end
     D -. fails .-> X((failure))
@@ -56,8 +56,8 @@ flowchart LR
     end
 ```
 
-D failed, so it committed nothing and is skipped. B and C succeeded and are siblings, so they
-are undone first, in either order. A is undone last, because both B and C depended on it.
+D failed, so it did nothing and has nothing to undo. B and C succeeded on parallel branches,
+so they are undone first, in either order. A is undone last, because both B and C depended on it.
 
 ## The message is a routing slip
 
@@ -87,7 +87,7 @@ classDiagram
 
 Each design choice in the message serves one purpose:
 
-- **The trace travels as full ancestry.** Any service can rebuild the instance's history, and
+- **The trace travels in full, back to the first step.** Any service can rebuild the instance's history, and
   its compensation order, without a shared store.
 - **Results are JSON objects keyed by the entry that produced them.** Conditions can test their
   fields. Parallel branches never overwrite each other, and a join merges branches by taking
@@ -148,11 +148,11 @@ flowchart LR
 
 ### When a branch fails
 
-A failed step inside a fork does not undo anything itself: it cannot see its siblings, so its
+A failed step inside a fork does not undo anything itself: it cannot see the other branches, so its
 failure travels to the join like any other branch end. Before sending it there, the step marks
 the fork as failed in Redis. Every step inside a fork checks that mark before it does any work.
-If the fork has failed, the step records itself as `SKIPPED` and goes straight to the join, so a
-sibling branch stops starting new steps instead of running them only to have them undone.
+If the fork has failed, the step records itself as `SKIPPED` and goes straight to the join, so
+another branch stops starting new steps instead of running them only to have them undone.
 
 The join still waits for every branch and then undoes the merged trace in reverse topological
 order, so skipping changes how much work is done, never the order it is undone in.
@@ -160,7 +160,7 @@ order, so skipping changes how much work is done, never the order it is undone i
 ```mermaid
 flowchart LR
     F[reserve] -->|fork| C1[charge]
-    F -->|fork| K["courier ✗<br/>marks the fork failed"]
+    F -->|fork| K["delivery ✗<br/>marks the fork failed"]
     C1 --> C2["fraud-check<br/>skipped"]
     C2 -.->|straight to the join| J{{ship}}
     K --> J
@@ -183,7 +183,7 @@ Three rules keep this safe:
 The mark only saves work. If Redis cannot be reached, the step runs, as it would without it.
 
 How much it saves is measured in [benchmarks/fork-failure.md](benchmarks/fork-failure.md):
-with a five-step sibling branch, the steps started after the failure drop from 3 to 0, and the
+with a five-step parallel branch, the steps started after the failure drop from 3 to 0, and the
 time from the failure to the instance being compensated from about 3.1 s to under 0.1 s. The
 `fork-skip` demo flow shows it on the diagram.
 
@@ -218,8 +218,8 @@ flowchart LR
    - exclusive gateways become conditions;
    - parallel gateways become forks and joins.
 
-   Names discovery knows are bound. Unknown names are either late-bound, resolved at runtime
-   if the service ever appears, or rejected when the plan is structurally invalid.
+   Names discovery knows are bound. An unknown name is accepted, and the flow waits for that
+   service at run time ("late binding"); a plan that cannot run is rejected.
 3. **Run.** A request names a flow, and the participants choreograph it over Kafka. Each one
    evaluates the outgoing conditions against its own result, resolves the next service's
    topic through discovery, and publishes.
@@ -243,9 +243,9 @@ sequenceDiagram
     E->>S: POST /choreography/undo/{step}
 ```
 
-Over HTTP a step can do its work and the answer can still be lost. Such a step is recorded as
-`UNCERTAIN` after its retries: it fails the run like a failure, and is undone like a completed
-step, under the same key. A service that remembers keys can undo it whether or not it happened.
+Over HTTP a step can do its work and the answer can still be lost, so nobody knows if the work
+was done. After a few tries such a step is recorded as `UNCERTAIN` ("maybe done"): it fails the
+run like a failure, and, to be safe, is undone like a completed step, under the same key. A service that remembers keys can undo it whether or not it happened.
 
 ## The driver
 
@@ -312,7 +312,7 @@ flowchart TB
 
 **In scope:**
 - composing workflows from registered services;
-- referencing services that are not registered yet (late binding);
+- using services that are not running yet; the flow waits for them (late binding);
 - conditional routing, forks and joins, timeouts;
 - fork-aware compensation.
 
@@ -320,7 +320,7 @@ flowchart TB
 - generating or deploying new service implementations from a diagram;
 - partial (N-of-M) joins;
 - nested or dynamic forks;
-- interrupting a sibling step that is already running when its fork fails. It finishes and is
+- interrupting a step on another branch that is already running when its fork fails. It finishes and is
   then compensated; only the steps its branch has not started yet are skipped.
 
 ## How I build it
