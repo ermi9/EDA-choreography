@@ -20,6 +20,7 @@ class RedisFlowStoreIT extends AbstractInfraIT {
     @BeforeEach
     void forgetEarlierFlows() {
         redis.delete(RedisFlowStore.KEY);
+        redis.delete(RedisFlowStore.VERSIONS);
     }
 
     @Test
@@ -31,5 +32,24 @@ class RedisFlowStoreIT extends AbstractInfraIT {
         assertThat(store.find("loan")).contains("<second/>");
         assertThat(store.find("returns")).isEmpty();
         assertThat(store.names()).containsExactly("checkout", "loan");
+    }
+
+    @Test
+    void keepsEveryVersionSavedSoRunningInstancesCanFinishOnTheirs() {
+        store.save("loan", "<first/>");
+        store.save("loan", "<second/>");
+
+        assertThat(store.find("loan", FlowVersion.of("<first/>"))).contains("<first/>");
+        assertThat(store.find("loan", FlowVersion.of("<second/>"))).contains("<second/>");
+        assertThat(store.find("loan", "000000000000")).isEmpty();
+    }
+
+    @Test
+    void keepsAFlowSavedBeforeVersionsWereKeptWhenItIsSavedAgain() {
+        redis.opsForHash().put(RedisFlowStore.KEY, "loan", "<old/>");
+
+        store.save("loan", "<new/>");
+
+        assertThat(store.find("loan", FlowVersion.of("<old/>"))).contains("<old/>");
     }
 }

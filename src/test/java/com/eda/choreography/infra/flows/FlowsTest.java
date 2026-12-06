@@ -76,6 +76,21 @@ class FlowsTest {
     }
 
     @Test
+    void anInstanceKeepsTheFlowVersionItStartedOnWhenTheFlowIsSavedAgain() throws IOException {
+        var before = flows.define("loan", fixture("loan"));
+        flows.start("loan", Map.of());
+        var running = published.get(0);
+
+        var after = flows.define("loan", fixture("loan").replace("name=\"review\"", "name=\"second-look\""));
+        flows.start("loan", Map.of());
+
+        assertThat(running.flowVersion()).isEqualTo(before.version());
+        assertThat(published.get(1).flowVersion()).isEqualTo(after.version()).isNotEqualTo(before.version());
+        assertThat(plans.of(running).orElseThrow().services()).contains("review").doesNotContain("second-look");
+        assertThat(plans.of(published.get(1)).orElseThrow().services()).contains("second-look");
+    }
+
+    @Test
     void aFlowThatIsNotStoredCannotStart() {
         assertThatThrownBy(() -> flows.start("unknown", Map.of())).isInstanceOf(Flows.UnknownFlowException.class);
     }

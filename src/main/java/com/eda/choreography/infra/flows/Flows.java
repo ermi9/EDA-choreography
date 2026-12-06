@@ -50,24 +50,26 @@ public class Flows {
         }
         var plan = planner.plan(new BpmnFlow(name, bpmn));
         store.save(name, bpmn);
-        return new Defined(plan, ServiceBindings.of(plan, catalog));
+        return new Defined(FlowVersion.of(bpmn), plan, ServiceBindings.of(plan, catalog));
     }
 
     /**
-     * Starts an instance of a stored flow.
+     * Starts an instance of a stored flow, on the version stored now. The instance keeps that
+     * version to its end, even if the flow is saved again while it runs.
      *
      * @throws UnknownFlowException if no flow of that name is stored
      */
     public String start(String name, Map<String, ?> input) {
-        var plan = plans.forFlow(name).orElseThrow(() -> new UnknownFlowException(name));
+        var version = store.find(name).map(FlowVersion::of).orElseThrow(() -> new UnknownFlowException(name));
+        var plan = plans.forFlow(name, version).orElseThrow(() -> new UnknownFlowException(name));
         var correlationId = name + "-" + UUID.randomUUID();
         var first = plan.start();
         publisher.publish(plan.serviceOf(first),
-                ChoreographyMessage.start(correlationId, name, input).addressedTo(first));
+                ChoreographyMessage.start(correlationId, name, version, input).addressedTo(first));
         return correlationId;
     }
 
-    public record Defined(PlanModel plan, ServiceBindings bindings) {}
+    public record Defined(String version, PlanModel plan, ServiceBindings bindings) {}
 
     public static class UnknownFlowException extends RuntimeException {
 

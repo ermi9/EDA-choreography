@@ -113,6 +113,7 @@ public class AuthoringApi {
         var defined = flows.define(name, bpmn);
         var body = new LinkedHashMap<String, Object>();
         body.put("name", name);
+        body.put("version", defined.version());
         body.put("start", defined.plan().start());
         body.put("services", defined.plan().services());
         body.put("bound", defined.bindings().bound());
