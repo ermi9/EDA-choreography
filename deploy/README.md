@@ -68,6 +68,32 @@ Then open `http://<ip>/` for the editor.
 - **Draw a task on a service discovery does not know yet:** saving says the service is not there yet. A
   run waits up to 30 s for it, then is undone.
 
+## Taking a service down during a demo
+
+The editor can stop and start the containers that run services, so an audience sees a service
+go down while a flow runs, and the flow wait, finish or be compensated. Turn it on in `.env`:
+
+```sh
+COMPOSE_PROFILES=demo-control
+DEMO_CONTROL_URL=http://demo-control:8080
+DEMO_PASSWORD=<a password you give only to the presenter>
+```
+
+Then `docker compose up -d`. The editor shows a **Services** panel; Stop and Start ask for the
+password once. The small `demo-control` container does the stopping. It has the Docker socket,
+publishes no port, and acts only on `services-a`, `services-b`, `shop` and `warehouse`
+(`DEMO_CONTROLLED` changes the list).
+
+What to expect:
+
+- **Stop `services-b`, run `order`, start it again:** the run waits, since its messages stay in
+  Kafka, and then completes.
+- **Stop `shop`, wait until the panel says discovery sees payment as down (about 20 s), run
+  `checkout`:** the run waits up to 30 s for payment. Start the shop in time and it completes;
+  leave it down and the stock goes back.
+- **Run before discovery has noticed:** the call to payment cannot connect. The engine cannot know
+  whether the payment happened, so it undoes it, and that undo waits until the shop is back.
+
 ## Costs and idling
 
 A t3.medium is billed per hour while it runs. Stop the instance when no one is using it, and
