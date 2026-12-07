@@ -65,7 +65,7 @@ Then open `http://<ip>/` for the editor.
 - **Run `order` with `{"amount": 20, "failAt": "ship"}`:** ship fails, so pay, reserve and assess
   are undone and the run ends COMPENSATED.
 - **Run `sale`:** one `notify` service runs two steps.
-- **Draw a task on a service discovery does not know yet:** saving reports it as late-bound. A
+- **Draw a task on a service discovery does not know yet:** saving says the service is not there yet. A
   run waits up to 30 s for it, then is undone.
 
 ## Costs and idling

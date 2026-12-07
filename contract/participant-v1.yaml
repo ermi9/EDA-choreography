@@ -62,4 +62,4 @@ paths:
                 result: { type: object, nullable: true, description: "what the step answered; null when its answer was never seen" }
       responses:
         "2XX": { description: Undone. }
-        default: { description: "Not undone. Retried, then parked for a person; earlier steps wait." }
+        default: { description: "Not undone. Retried, then stopped until a person tries again; earlier steps wait." }
