@@ -88,13 +88,15 @@ The live stack runs on an Azure for Students subscription, set up with the Azure
 
 - **Resources:** resource group `choreography-rg`, VM `choreography-vm`, size
   **Standard_B2as_v2** (2 vCPU, 8 GB), Ubuntu 24.04, region **austriaeast**, static IP
-  `choreography-ip`.
+  `choreography-ip` (68.210.225.139). Cloud-init installs Docker at first boot.
+- **Images:** `.env` pins the engine and discovery by commit SHA. Discovery's `latest` tag only
+  moves on its `main`, so pin the SHA of the branch build you want.
 - **Firewall:** NSG `choreography-nsg` allows 22 from the owner's IP only, and 80 from anywhere.
 - **Why that region and size:** the subscription may only deploy in five EU regions, and has
   no quota for the newest D-series. B-series v2 is allowed.
 - **Why the network was created separately:** `az vm create` alone was rejected with a bare
-  400 (the CLI crashed while reporting it). So the network, NSG, IP and NIC were created first,
-  and the VM through the REST API.
+  400 (the CLI crashed while reporting it). So the network, NSG, IP and NIC are created first,
+  and then `az vm create --nics choreography-nic`.
 
 Stop billing for compute while idle, and start again before a demo. The IP is static, so it
 stays the same:
@@ -125,7 +127,7 @@ az vm get-instance-view -g choreography-rg -n choreography-vm --query "instanceV
 
 # Turn it on. The stack starts with the VM; the eight services are live about a minute later.
 az vm start -g choreography-rg -n choreography-vm
-curl -s http://68.210.145.132/api/catalog     # eight services, "live": true
+curl -s http://68.210.225.139/api/catalog     # eight services, "live": true
 
 # Turn it off, so compute is no longer billed (the disk and the static IP still cost a little).
 az vm deallocate -g choreography-rg -n choreography-vm
@@ -139,8 +141,8 @@ Pushing to `main` publishes `ghcr.io/ermi9/eda-choreography:<commit sha>`. Once 
 is green, copy the flows over and pin the new image:
 
 ```sh
-scp -i ~/.ssh/choreography_azure deploy/flows/*.bpmn azureuser@68.210.145.132:~/choreography/flows/
-ssh -i ~/.ssh/choreography_azure azureuser@68.210.145.132
+scp -i ~/.ssh/choreography_azure deploy/flows/*.bpmn azureuser@68.210.225.139:~/choreography/flows/
+ssh -i ~/.ssh/choreography_azure azureuser@68.210.225.139
 cd ~/choreography
 sed -i "s|^ENGINE_IMAGE=.*|ENGINE_IMAGE=ghcr.io/ermi9/eda-choreography:<new sha>|" .env
 docker compose pull && docker compose up -d
