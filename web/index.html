@@ -57,6 +57,10 @@
   .badge.failed { background: var(--bad); }
   .badge.undone { background: var(--undo); }
   .badge.skipped { background: var(--skip); }
+  #demo-containers li { cursor: default; flex-wrap: wrap; }
+  #demo-containers li:hover { background: none; }
+  #demo-containers button { margin-left: auto; padding: 2px 10px; }
+  #demo-containers .seen { flex-basis: 100%; color: var(--muted); font-size: 12px; padding-left: 16px; }
 </style>
 </head>
 <body>
@@ -101,6 +105,13 @@
   <textarea id="input">{"amount": 5000}</textarea>
   <div class="row"><button id="run">Run saved flow</button></div>
   <div id="message"></div>
+
+  <div id="demo" hidden>
+    <h2>Services</h2>
+    <p class="hint">Stop a service to show what a run does while it is down, and start it again. Discovery needs about 20 s to see that a service is down. Start a run before that, and the engine cannot tell whether the step was done, so it undoes it.</p>
+    <ul class="catalog" id="demo-containers"></ul>
+  </div>
+
   <div id="run-result"></div>
 </aside>
 
@@ -541,6 +552,55 @@ function showRun(run, compensations) {
   });
   $('run-result').innerHTML = html;
 }
+
+// Stop and start buttons for the containers of a demo; shown only when the engine offers them.
+async function demoRequest(method, path) {
+  const headers = {};
+  if (method === 'POST') {
+    let password = sessionStorage.getItem('demo-password');
+    if (!password) { password = prompt('Password for stopping and starting services'); }
+    if (!password) { return null; }
+    headers['X-Demo-Password'] = password;
+    sessionStorage.setItem('demo-password', password);
+  }
+  const response = await fetch(API + '/api/demo' + path, { method, headers });
+  if (response.status === 401) { sessionStorage.removeItem('demo-password'); }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) { throw new Error(data.error || String(response.status)); }
+  return data;
+}
+
+async function showDemoContainers() {
+  let containers;
+  try { containers = await demoRequest('GET', '/containers'); } catch (e) { $('demo').hidden = true; return false; }
+  const live = Object.fromEntries((await api('GET', '/api/catalog').catch(() => [])).map(s => [s.name, s.live]));
+  $('demo').hidden = false;
+  $('demo-containers').innerHTML = containers.map(c => {
+    const seen = c.hosts.map(h => h + ': ' + (live[h] ? 'live' : 'down')).join(', ');
+    const button = !c.found ? '<span class="hint">not on this host</span>'
+      : '<button class="secondary" data-name="' + c.name + '" data-action="' + (c.running ? 'stop' : 'start') + '">' + (c.running ? 'Stop' : 'Start') + '</button>';
+    return '<li><span class="dot' + (c.running ? ' live' : '') + '"></span><strong>' + c.name + '</strong>'
+      + (c.running ? '' : ' <span class="error">stopped</span>') + button
+      + '<span class="seen">Discovery sees ' + (seen || 'nothing') + '</span></li>';
+  }).join('');
+  return true;
+}
+
+$('demo-containers').addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) { return; }
+  const { name, action } = button.dataset;
+  button.disabled = true;
+  button.textContent = action === 'stop' ? 'Stopping…' : 'Starting…';
+  try {
+    if (await demoRequest('POST', '/containers/' + name + '/' + action)) {
+      say(name + (action === 'stop' ? ' is stopped.' : ' is running again.'), 'success');
+    }
+  } catch (e) { say('Could not ' + action + ' ' + name + ': ' + e.message, 'error'); }
+  await showDemoContainers();
+});
+
+showDemoContainers().then(offered => { if (offered) { setInterval(showDemoContainers, 3000); } });
 
 loadCatalog();
 loadStoredNames();
