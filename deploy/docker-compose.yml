@@ -58,6 +58,9 @@ services:
       <<: *engine-env
       PARTICIPANTS: "true"
       COMPENSATION_RETRY_FOR: ${COMPENSATION_RETRY_FOR:-5m}
+      # Set both, with COMPOSE_PROFILES=demo-control, for stop and start buttons in the editor.
+      DEMO_CONTROL_URL: ${DEMO_CONTROL_URL:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["${PORT:-80}:8080"]
     volumes: [./flows:/flows:ro]
@@ -76,6 +79,20 @@ services:
       <<: *engine-env
       HOSTED_SERVICES: pay,ship,confirm,charge
       PUBLIC_URL: http://services-b:8080
+
+  # Stops and starts the listed containers when the editor asks, so a demo can take a service
+  # down while a flow runs. It holds the Docker socket, so it is off unless its profile is on, it
+  # publishes no port, and it acts only on the containers in CONTROLLED. See demo-control/.
+  demo-control:
+    image: python:3.12-alpine
+    profiles: [demo-control]
+    restart: unless-stopped
+    command: ["python", "/control.py"]
+    environment:
+      CONTROLLED: ${DEMO_CONTROLLED:-services-a:assess,review,reserve,notify;services-b:pay,ship,confirm,charge;shop:payment,orders;warehouse:inventory,shipping}
+    volumes:
+      - ./demo-control/control.py:/control.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   kafka-data:
