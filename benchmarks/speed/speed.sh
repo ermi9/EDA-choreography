@@ -13,6 +13,11 @@
 #   SAMPLE_SERVICES  the sample-services checkout      (../sample-services, beside this repo)
 #   OUT              where results go                  (benchmarks/results/<date>-<time>)
 #   SCALE            multiplies every case's run count (1)
+#   SYSTEM           engine, or temporal for the orchestrated version            (engine)
+#   TEMPORAL         the temporal-orchestrated checkout, for SYSTEM=temporal    (beside this repo)
+#
+# For SYSTEM=temporal, stop the engine stack with `docker compose stop` (not down, which removes
+# the network the services share) and set ENGINE=http://localhost:8090.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,6 +26,8 @@ KAFKA=${KAFKA:-choreography-kafka-1}
 SAMPLE_SERVICES=${SAMPLE_SERVICES:-$here/../../../sample-services}
 OUT=${OUT:-$here/../results/$(date +%Y%m%d-%H%M%S)}
 SCALE=${SCALE:-1}
+SYSTEM=${SYSTEM:-engine}
+TEMPORAL=${TEMPORAL:-$here/../../../temporal-orchestrated}
 ORDER='"customer": "ada", "sku": "pen", "quantity": 1'
 mkdir -p "$OUT"
 
@@ -72,6 +79,15 @@ run_case checkout-failing-branch checkout 30 "" '"faults": [{"at": "shipping", "
 
 # The timing producers send without waiting; give the last events a moment to land.
 sleep 5
-docker exec "$KAFKA" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
-  --topic choreography.timings --from-beginning --timeout-ms 15000 > "$OUT/timings.jsonl" 2> /dev/null || true
+if [ "$SYSTEM" = temporal ]; then
+  # The worker's own events, and what the Temporal server recorded of each run.
+  cp "$OUT"/runs-*.csv "$TEMPORAL/timings/"
+  docker compose -f "$TEMPORAL/compose.yml" exec -T orchestrator sh -c \
+    'java -cp orchestrator.jar com.eda.orchestrated.ExportTimings /timings/runs-*.csv' > "$OUT/history.jsonl"
+  cat "$TEMPORAL/timings/worker.jsonl" "$OUT/history.jsonl" > "$OUT/timings.jsonl"
+  rm -f "$TEMPORAL"/timings/runs-*.csv
+else
+  docker exec "$KAFKA" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+    --topic choreography.timings --from-beginning --timeout-ms 15000 > "$OUT/timings.jsonl" 2> /dev/null || true
+fi
 python3 "$here/report.py" --timings "$OUT/timings.jsonl" --runs "$OUT/runs-*.csv" --out "$OUT"
