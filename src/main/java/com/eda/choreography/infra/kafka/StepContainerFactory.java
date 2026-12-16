@@ -9,6 +9,10 @@ import com.eda.choreography.domain.step.ServiceRunner;
 import com.eda.choreography.domain.step.StepRejectedException;
 import com.eda.choreography.domain.step.StepRunner;
 import com.eda.choreography.domain.step.UncertainOutcomeException;
+import com.eda.choreography.domain.timing.Timing;
+import com.eda.choreography.domain.timing.Timing.Kind;
+import com.eda.choreography.domain.timing.Timings;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -50,6 +54,9 @@ import org.springframework.util.backoff.FixedBackOff;
  * request is parked for an operator (see {@link CompensationRunner#giveUp}) instead of blocking
  * the partition for every other instance. A record that cannot be read is logged and skipped at
  * once (see {@link MessageWireFormat}).
+ *
+ * <p>With timing on, a step's listener records when it picked a message up (again on each retry)
+ * and when it gave up on one.
  */
 public class StepContainerFactory {
 
@@ -60,6 +67,8 @@ public class StepContainerFactory {
     private final ConsumerFactory<String, CompensationRequest> requests;
     private final Duration compensationRetryFor;
     private final Duration lateBindingWait;
+    private final Timings timings;
+    private final Clock clock;
 
     /**
      * @param compensationRetryFor how long a failing compensation is retried before it is parked
@@ -70,6 +79,19 @@ public class StepContainerFactory {
             ConsumerFactory<String, CompensationRequest> requests,
             Duration compensationRetryFor,
             Duration lateBindingWait) {
+        this(messages, requests, compensationRetryFor, lateBindingWait, Timings.NONE, Clock.systemUTC());
+    }
+
+    /** @param timings where a step's listener records picking up and giving up */
+    public StepContainerFactory(
+            ConsumerFactory<String, ChoreographyMessage> messages,
+            ConsumerFactory<String, CompensationRequest> requests,
+            Duration compensationRetryFor,
+            Duration lateBindingWait,
+            Timings timings,
+            Clock clock) {
+        this.timings = Objects.requireNonNull(timings, "timings");
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.messages = Objects.requireNonNull(messages, "messages");
         this.requests = Objects.requireNonNull(requests, "requests");
         this.compensationRetryFor = Objects.requireNonNull(compensationRetryFor, "compensationRetryFor");
@@ -180,20 +202,36 @@ public class StepContainerFactory {
         var properties = new ContainerProperties(StepTopics.inputTopic(stepId));
         properties.setGroupId(stepId);
         properties.setAckMode(ContainerProperties.AckMode.RECORD);
-        properties.setMessageListener((MessageListener<String, ChoreographyMessage>) handle::accept);
+        properties.setMessageListener((MessageListener<String, ChoreographyMessage>) record -> {
+            time(stepId, record, Kind.PICKED);
+            handle.accept(record);
+        });
 
         var container = new ConcurrentMessageListenerContainer<>(messages, properties);
         container.setBeanName("step-" + stepId);
         var errorHandler = new DefaultErrorHandler(
-                (record, exception) -> giveUpOn(stepId, cast(record), exception,
-                        causedBy(exception, NextHopUnavailableException.class) ? giveUpOnNextHop
-                                : causedBy(exception, UncertainOutcomeException.class) ? giveUpUncertain : giveUp),
+                (record, exception) -> {
+                    time(stepId, cast(record), Kind.GAVE_UP);
+                    giveUpOn(stepId, cast(record), exception,
+                            causedBy(exception, NextHopUnavailableException.class) ? giveUpOnNextHop
+                                    : causedBy(exception, UncertainOutcomeException.class) ? giveUpUncertain : giveUp);
+                },
                 RETRY_TWICE_A_SECOND_APART);
         errorHandler.setBackOffFunction((record, exception) ->
                 causedBy(exception, NextHopUnavailableException.class) ? growingPauseUpTo5sFor(lateBindingWait) : null);
         errorHandler.addNotRetryableExceptions(StepRejectedException.class);
         container.setCommonErrorHandler(errorHandler);
         return container;
+    }
+
+    /** Records a moment of a step's message; timeout notices and unreadable records have none. */
+    private void time(String service, ConsumerRecord<String, ChoreographyMessage> record, Kind kind) {
+        var message = record.value();
+        if (timings == Timings.NONE || message == null) {
+            return;
+        }
+        var step = message.step() != null ? message.step() : service;
+        timings.record(new Timing(message.correlationId(), message.flowName(), step, service, kind, clock.instant()));
     }
 
     /**

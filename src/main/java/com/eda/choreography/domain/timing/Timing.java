@@ -27,6 +27,8 @@ public record Timing(String run, String flow, String step, String service, Kind 
         ANSWERED,
         /** The service's work threw. */
         THREW,
+        /** The engine gave up on the step after its retries; it counts as failed. */
+        GAVE_UP,
         /** The run ran its last step. */
         COMPLETED
     }
