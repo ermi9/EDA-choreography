@@ -14,11 +14,14 @@ timing events give the exact times.
 import argparse
 import csv
 import json
+import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 ENDED = {"COMPLETED", "COMPENSATED", "PARKED"}
+REFUSED = "REFUSED"
 
 
 def call(method, url, body=None):
@@ -33,7 +36,13 @@ class System:
         self.base = base.rstrip("/")
 
     def start(self, flow, given):
-        return call("POST", f"{self.base}/api/flows/{flow}/runs", given)["correlationId"]
+        """The run's id, or None when the system refused to start it, such as a 503 while its
+        first service is not live."""
+        try:
+            return call("POST", f"{self.base}/api/flows/{flow}/runs", given)["correlationId"]
+        except urllib.error.HTTPError as error:
+            print(f"start refused: {error.code} {error.read().decode(errors='replace')}", file=sys.stderr)
+            return None
 
     def status(self, run):
         return call("GET", f"{self.base}/api/runs/{run}")["status"]
@@ -43,6 +52,9 @@ def one_at_a_time(system, flow, given, runs, within, look_every):
     for _ in range(runs):
         started = time.time()
         run = system.start(flow, given)
+        if run is None:
+            yield f"refused-{started:.6f}", started, time.time(), REFUSED
+            continue
         status = "RUNNING"
         while status not in ENDED and time.time() - started < within:
             time.sleep(look_every)
@@ -73,6 +85,10 @@ def at_a_rate(system, flow, given, runs, rate, within, look_every):
         time.sleep(max(0.0, first + i / rate - time.time()))
         started = time.time()
         run = system.start(flow, given)
+        if run is None:
+            with lock:
+                done.append((f"refused-{started:.6f}", started, time.time(), REFUSED))
+            continue
         with lock:
             pending[run] = started
     starting = False
@@ -105,9 +121,13 @@ def main():
         writer.writerow(["run", "label", "flow", "warmup", "started", "seen_ended", "status"])
         for i, (run, started, ended, status) in enumerate(rows):
             writer.writerow([run, args.label, args.flow, int(i < args.warmup), f"{started:.6f}", f"{ended:.6f}",
-                             status if status in ENDED else "STUCK"])
-    stuck = sum(1 for row in rows if row[3] not in ENDED)
-    print(f"{args.label or args.flow}: {len(rows) - args.warmup} runs (+{args.warmup} warm-up), {stuck} stuck")
+                             status if status in ENDED or status == REFUSED else "STUCK"])
+    refused = sum(1 for row in rows if row[3] == REFUSED)
+    stuck = sum(1 for row in rows if row[3] not in ENDED) - refused
+    print(f"{args.label or args.flow}: {len(rows) - args.warmup} runs (+{args.warmup} warm-up), "
+          f"{refused} refused, {stuck} stuck")
+    if args.runs == 1 and args.warmup == 0 and (refused or stuck):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
