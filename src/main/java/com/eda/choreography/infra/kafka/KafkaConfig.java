@@ -7,6 +7,8 @@ import com.eda.choreography.domain.join.JoinTimeoutNotices;
 import com.eda.choreography.domain.message.ChoreographyMessage;
 import com.eda.choreography.domain.resolution.ResolutionSource;
 import com.eda.choreography.domain.step.MessagePublisher;
+import com.eda.choreography.domain.timing.Timing;
+import com.eda.choreography.domain.timing.Timings;
 import java.time.Duration;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -81,6 +83,27 @@ public class KafkaConfig {
             @Value("${choreography.kafka.completed-topic}") String completedTopic,
             ResolutionSource resolutions) {
         return new KafkaMessagePublisher(template, completedTopic, resolutions);
+    }
+
+    /**
+     * Timing events, when {@code choreography.timing.enabled} is set; otherwise none are made.
+     * Their producer never waits long for the broker, so a step is not held up by its timing.
+     */
+    @Bean
+    Timings timings(
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers,
+            @Value("${choreography.timing.enabled}") boolean enabled,
+            @Value("${choreography.timing.topic}") String topic) {
+        if (!enabled) {
+            return Timings.NONE;
+        }
+        var producers = new DefaultKafkaProducerFactory<String, Timing>(
+                Map.of(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
+                        ProducerConfig.ACKS_CONFIG, "1",
+                        ProducerConfig.MAX_BLOCK_MS_CONFIG, 100),
+                new StringSerializer(),
+                MessageWireFormat.serializer());
+        return new KafkaTimings(new KafkaTemplate<>(producers), topic);
     }
 
     @Bean

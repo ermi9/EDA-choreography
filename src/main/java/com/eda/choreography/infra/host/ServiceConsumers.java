@@ -17,6 +17,9 @@ import com.eda.choreography.domain.step.MessagePublisher;
 import com.eda.choreography.domain.step.ServiceRunner;
 import com.eda.choreography.domain.step.StepAction;
 import com.eda.choreography.domain.step.StepRunner;
+import com.eda.choreography.domain.timing.TimedMessagePublisher;
+import com.eda.choreography.domain.timing.TimedStepAction;
+import com.eda.choreography.domain.timing.Timings;
 import com.eda.choreography.infra.kafka.StepContainerFactory;
 import java.time.Clock;
 import java.time.Duration;
@@ -56,7 +59,8 @@ public class ServiceConsumers {
             JoinStateMachine joins,
             JoinDeadlines deadlines,
             ForkSkips forks,
-            ResolutionSource catalog) {}
+            ResolutionSource catalog,
+            Timings timings) {}
 
     public ServiceConsumers(Dependencies dependencies) {
         this.dependencies = dependencies;
@@ -64,10 +68,18 @@ public class ServiceConsumers {
         this.waits = new PlannedJoinWaits(dependencies.plans(), dependencies.defaultJoinTimeout());
     }
 
-    /** Starts the service's containers; the caller stops them. */
+    /**
+     * Starts the service's containers; the caller stops them. With timing on, the service's work
+     * and its hand-ons are timed.
+     */
     public List<MessageListenerContainer> start(String service, StepAction action, CompensationAction undo) {
         createTopics(service);
-        var step = new StepRunner(service, action, routes, dependencies.publisher(), dependencies.compensations(),
+        var publisher = dependencies.publisher();
+        if (dependencies.timings() != Timings.NONE) {
+            action = new TimedStepAction(service, action, dependencies.timings(), Clock.systemUTC());
+            publisher = new TimedMessagePublisher(service, publisher, dependencies.timings(), Clock.systemUTC());
+        }
+        var step = new StepRunner(service, action, routes, publisher, dependencies.compensations(),
                 dependencies.catalog()::isLive, dependencies.forks());
         var join = new JoinRunner(step, waits, dependencies.joins(), dependencies.deadlines(),
                 dependencies.compensations(), Clock.systemUTC());

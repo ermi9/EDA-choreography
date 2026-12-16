@@ -8,6 +8,7 @@ import com.eda.choreography.domain.join.JoinStateMachine;
 import com.eda.choreography.domain.plan.Conditions;
 import com.eda.choreography.domain.resolution.ServiceTable;
 import com.eda.choreography.domain.step.MessagePublisher;
+import com.eda.choreography.domain.timing.Timings;
 import com.eda.choreography.infra.flows.StoredPlans;
 import com.eda.choreography.infra.kafka.StepContainerFactory;
 import java.time.Duration;
@@ -54,9 +55,10 @@ public class HostConfig {
             JoinStateMachine joins,
             JoinDeadlines deadlines,
             ForkSkips forks,
-            ServiceTable catalog) {
+            ServiceTable catalog,
+            Timings timings) {
         return new ServiceConsumers(new ServiceConsumers.Dependencies(bootstrapServers, partitions, containers, plans,
                 conditions, defaultJoinTimeout, defaultMaxRuns, publisher, compensationPublisher, compensations, joins,
-                deadlines, forks, catalog));
+                deadlines, forks, catalog, timings));
     }
 }
