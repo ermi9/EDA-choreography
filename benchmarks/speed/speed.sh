@@ -25,7 +25,7 @@ ORDER='"customer": "ada", "sku": "pen", "quantity": 1'
 mkdir -p "$OUT"
 
 wanted() {
-  [ $# -eq 0 ] && return 0
+  [ ${#selected[@]} -eq 0 ] && return 0
   for prefix in "${selected[@]}"; do [[ $1 == "$prefix"* ]] && return 0; done
   return 1
 }
@@ -54,7 +54,7 @@ fresh_services() {
 # case <name> <flow> <runs> [rate] [extra input]
 run_case() {
   local name=$1 flow=$2 runs=$(( $3 * SCALE )) rate=${4:-} extra=${5:-}
-  wanted "$name" "${selected[@]}" || return 0
+  wanted "$name" || return 0
   fresh_services "$flow"
   python3 "$here/load.py" --engine "$ENGINE" --flow "$flow" --runs "$runs" --warmup 10 \
     ${rate:+--rate "$rate"} --input "{$ORDER${extra:+, $extra}}" --label "$name" --out "$OUT/runs-$name.csv"
