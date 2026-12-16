@@ -8,7 +8,8 @@ import java.util.Objects;
  *
  * @param run     the instance (its correlation id)
  * @param flow    the flow it runs
- * @param step    the step the moment belongs to; for {@link Kind#SENT}, the step handed on to
+ * @param step    the step the moment belongs to; for {@link Kind#SENT}, the step handed on to, and for
+ *                a run's end, its last step
  * @param service the service where it happened
  * @param kind    what happened
  * @param at      when, by the clock of the service's engine
@@ -30,7 +31,19 @@ public record Timing(String run, String flow, String step, String service, Kind 
         /** The engine gave up on the step after its retries; it counts as failed. */
         GAVE_UP,
         /** The run ran its last step. */
-        COMPLETED
+        COMPLETED,
+        /** A request to undo the step was handed to the broker. */
+        UNDO_SENT,
+        /** The engine called the service's undo of the step. */
+        UNDO_CALLED,
+        /** The undo returned. */
+        UNDO_ANSWERED,
+        /** The undo threw. */
+        UNDO_THREW,
+        /** The undo was given up and parked for an operator. */
+        UNDO_PARKED,
+        /** Every completed step of the run has been undone. */
+        COMPENSATED
     }
 
     public Timing {
