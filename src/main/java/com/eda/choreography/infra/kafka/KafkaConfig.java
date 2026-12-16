@@ -9,6 +9,7 @@ import com.eda.choreography.domain.resolution.ResolutionSource;
 import com.eda.choreography.domain.step.MessagePublisher;
 import com.eda.choreography.domain.timing.Timing;
 import com.eda.choreography.domain.timing.Timings;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -133,8 +134,10 @@ public class KafkaConfig {
             ConsumerFactory<String, ChoreographyMessage> messages,
             ConsumerFactory<String, CompensationRequest> requests,
             @Value("${choreography.compensation.retry-for}") Duration compensationRetryFor,
-            @Value("${choreography.late-binding.wait}") Duration lateBindingWait) {
-        return new StepContainerFactory(messages, requests, compensationRetryFor, lateBindingWait);
+            @Value("${choreography.late-binding.wait}") Duration lateBindingWait,
+            Timings timings) {
+        return new StepContainerFactory(
+                messages, requests, compensationRetryFor, lateBindingWait, timings, Clock.systemUTC());
     }
 
     /**
