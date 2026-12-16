@@ -2,8 +2,11 @@ package com.eda.choreography.infra.flows;
 
 import com.eda.choreography.domain.resolution.ServiceTable;
 import com.eda.choreography.domain.step.MessagePublisher;
+import com.eda.choreography.domain.timing.TimedMessagePublisher;
+import com.eda.choreography.domain.timing.Timings;
 import com.eda.choreography.infra.bpmn.BpmnPlanner;
 import java.nio.file.Path;
+import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,9 +33,13 @@ public class FlowsConfig {
         return new StoredPlans(store, planner);
     }
 
+    /** With timing on, handing a new run to its first step is recorded as sent by {@code start}. */
     @Bean
-    Flows flows(FlowStore store, StoredPlans plans, BpmnPlanner planner, ServiceTable catalog, MessagePublisher publisher) {
-        return new Flows(store, plans, planner, catalog, publisher);
+    Flows flows(FlowStore store, StoredPlans plans, BpmnPlanner planner, ServiceTable catalog,
+            MessagePublisher publisher, Timings timings) {
+        var starting = timings == Timings.NONE ? publisher
+                : new TimedMessagePublisher("start", publisher, timings, Clock.systemUTC());
+        return new Flows(store, plans, planner, catalog, starting);
     }
 
     /** Off with {@code choreography.flows.load-folder=false}, as in the context test without Redis. */
