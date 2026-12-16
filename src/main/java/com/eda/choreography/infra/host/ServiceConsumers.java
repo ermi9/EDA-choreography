@@ -17,6 +17,8 @@ import com.eda.choreography.domain.step.MessagePublisher;
 import com.eda.choreography.domain.step.ServiceRunner;
 import com.eda.choreography.domain.step.StepAction;
 import com.eda.choreography.domain.step.StepRunner;
+import com.eda.choreography.domain.timing.TimedCompensationAction;
+import com.eda.choreography.domain.timing.TimedCompensationPublisher;
 import com.eda.choreography.domain.timing.TimedMessagePublisher;
 import com.eda.choreography.domain.timing.TimedStepAction;
 import com.eda.choreography.domain.timing.Timings;
@@ -69,22 +71,28 @@ public class ServiceConsumers {
     }
 
     /**
-     * Starts the service's containers; the caller stops them. With timing on, the service's work
-     * and its hand-ons are timed.
+     * Starts the service's containers; the caller stops them. With timing on, the service's work,
+     * its undos and its hand-ons are timed.
      */
     public List<MessageListenerContainer> start(String service, StepAction action, CompensationAction undo) {
         createTopics(service);
         var publisher = dependencies.publisher();
-        if (dependencies.timings() != Timings.NONE) {
-            action = new TimedStepAction(service, action, dependencies.timings(), Clock.systemUTC());
-            publisher = new TimedMessagePublisher(service, publisher, dependencies.timings(), Clock.systemUTC());
+        var compensationPublisher = dependencies.compensationPublisher();
+        var compensations = dependencies.compensations();
+        var timings = dependencies.timings();
+        if (timings != Timings.NONE) {
+            var clock = Clock.systemUTC();
+            action = new TimedStepAction(service, action, timings, clock);
+            publisher = new TimedMessagePublisher(service, publisher, timings, clock);
+            undo = new TimedCompensationAction(service, undo, timings, clock);
+            compensationPublisher = new TimedCompensationPublisher(service, compensationPublisher, timings, clock);
+            compensations = new CompensationTrigger(compensationPublisher);
         }
-        var step = new StepRunner(service, action, routes, publisher, dependencies.compensations(),
+        var step = new StepRunner(service, action, routes, publisher, compensations,
                 dependencies.catalog()::isLive, dependencies.forks());
         var join = new JoinRunner(step, waits, dependencies.joins(), dependencies.deadlines(),
-                dependencies.compensations(), Clock.systemUTC());
-        var compensator = new CompensationRunner(
-                service, undo, dependencies.joins(), dependencies.compensationPublisher());
+                compensations, Clock.systemUTC());
+        var compensator = new CompensationRunner(service, undo, dependencies.joins(), compensationPublisher);
         List<MessageListenerContainer> containers = List.of(
                 dependencies.containers().create(new ServiceRunner(step, join, waits::isJoin)),
                 dependencies.containers().create(compensator));
