@@ -37,10 +37,18 @@ put_flow() {
 
 fresh_services() {
   docker compose -f "$SAMPLE_SERVICES/compose.yml" down -v --remove-orphans > /dev/null 2>&1
+  # Let discovery notice they are gone (about 18 s), or it marks the new ones down mid-case.
+  sleep 25
   FAULTS=on docker compose -f "$SAMPLE_SERVICES/compose.yml" up -d > /dev/null 2>&1
-  # Ready once a run goes through every service of the case's flow.
-  python3 "$here/load.py" --engine "$ENGINE" --flow "$1" --runs 1 --warmup 0 --within 120 \
-    --input "{$ORDER}" --out "$OUT/ready.csv" --label ready > /dev/null
+  # Ready once a run goes through every service of the case's flow. Until discovery reports the
+  # recreated services live, the engine refuses to start one.
+  for _ in $(seq 60); do
+    python3 "$here/load.py" --engine "$ENGINE" --flow "$1" --runs 1 --warmup 0 --within 120 \
+      --input "{$ORDER}" --out "$OUT/ready.csv" --label ready > /dev/null 2>&1 && return 0
+    sleep 2
+  done
+  echo "the services of $1 did not come back" >&2
+  return 1
 }
 
 # case <name> <flow> <runs> [rate] [extra input]
