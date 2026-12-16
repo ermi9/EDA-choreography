@@ -11,6 +11,8 @@ x-engine: &engine
     KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     REDIS_HOST: redis
     DISCOVERY_URL: http://discovery:8080
+    # TIMING=true sends each step's timing events to choreography.timings, for benchmarks/speed.
+    TIMING: ${TIMING:-false}
     JAVA_TOOL_OPTIONS: -Xmx320m -XX:+UseSerialGC
 
 services:
