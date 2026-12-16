@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Runs every speed case against a running engine stack and writes the tables.
+#
+#   benchmarks/speed/speed.sh                  every case
+#   benchmarks/speed/speed.sh checkout chain   only cases whose name starts with these
+#
+# The engines must run with TIMING=true, and the sample services with FAULTS=on (for the slow
+# and failing cases). Each case starts on the services' fresh data: they are recreated with
+# empty volumes first, so stock never runs out and no case inherits a bigger database.
+#
+#   ENGINE           the system under test            (http://localhost)
+#   KAFKA            the Kafka container               (choreography-kafka-1)
+#   SAMPLE_SERVICES  the sample-services checkout      (../sample-services, beside this repo)
+#   OUT              where results go                  (benchmarks/results/<date>-<time>)
+#   SCALE            multiplies every case's run count (1)
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+ENGINE=${ENGINE:-http://localhost}
+KAFKA=${KAFKA:-choreography-kafka-1}
+SAMPLE_SERVICES=${SAMPLE_SERVICES:-$here/../../../sample-services}
+OUT=${OUT:-$here/../results/$(date +%Y%m%d-%H%M%S)}
+SCALE=${SCALE:-1}
+ORDER='"customer": "ada", "sku": "pen", "quantity": 1'
+mkdir -p "$OUT"
+
+wanted() {
+  [ $# -eq 0 ] && return 0
+  for prefix in "${selected[@]}"; do [[ $1 == "$prefix"* ]] && return 0; done
+  return 1
+}
+
+put_flow() {
+  curl -fsS -X PUT "$ENGINE/api/flows/$(basename "$1" .bpmn)" -H 'Content-Type: application/xml' \
+    --data-binary "@$1" > /dev/null
+}
+
+fresh_services() {
+  docker compose -f "$SAMPLE_SERVICES/compose.yml" down -v --remove-orphans > /dev/null 2>&1
+  FAULTS=on docker compose -f "$SAMPLE_SERVICES/compose.yml" up -d > /dev/null 2>&1
+  # Ready once a run goes through every service of the case's flow.
+  python3 "$here/load.py" --engine "$ENGINE" --flow "$1" --runs 1 --warmup 0 --within 120 \
+    --input "{$ORDER}" --out "$OUT/ready.csv" --label ready > /dev/null
+}
+
+# case <name> <flow> <runs> [rate] [extra input]
+run_case() {
+  local name=$1 flow=$2 runs=$(( $3 * SCALE )) rate=${4:-} extra=${5:-}
+  wanted "$name" "${selected[@]}" || return 0
+  fresh_services "$flow"
+  python3 "$here/load.py" --engine "$ENGINE" --flow "$flow" --runs "$runs" --warmup 10 \
+    ${rate:+--rate "$rate"} --input "{$ORDER${extra:+, $extra}}" --label "$name" --out "$OUT/runs-$name.csv"
+}
+
+selected=("$@")
+for flow in "$here"/flows/*.bpmn "$SAMPLE_SERVICES"/flows/checkout.bpmn; do put_flow "$flow"; done
+
+slow=$(printf '{"at": "%s", "kind": "slow", "ms": 100}, ' inventory payment shipping orders)
+run_case checkout-one-at-a-time checkout 100
+run_case checkout-slow-services checkout 50 "" "\"faults\": [${slow%, }]"
+for rate in 1 2 5 10 20; do run_case "checkout-rate-$rate" checkout $(( rate * 30 )) "$rate"; done
+for length in 1 5 10; do run_case "chain-$length" "chain-$length" 100; done
+run_case checkout-failing-branch checkout 30 "" '"faults": [{"at": "shipping", "kind": "error"}]'
+
+# The timing producers send without waiting; give the last events a moment to land.
+sleep 5
+docker exec "$KAFKA" /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic choreography.timings --from-beginning --timeout-ms 15000 > "$OUT/timings.jsonl" 2> /dev/null || true
+python3 "$here/report.py" --timings "$OUT/timings.jsonl" --runs "$OUT/runs-*.csv" --out "$OUT"
