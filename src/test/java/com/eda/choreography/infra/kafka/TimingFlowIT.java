@@ -83,15 +83,23 @@ class TimingFlowIT extends AbstractInfraIT {
             Thread.sleep(50);
         }
         assertThat(recorded).allSatisfy(timing -> assertThat(timing.run()).isEqualTo(run));
-        assertThat(recorded).extracting(Timing::step, Timing::kind).containsExactly(
-                tuple("first", Kind.PICKED),
-                tuple("first", Kind.CALLED),
-                tuple("first", Kind.ANSWERED),
-                tuple("second", Kind.SENT),
-                tuple("second", Kind.PICKED),
-                tuple("second", Kind.CALLED),
-                tuple("second", Kind.ANSWERED),
-                tuple("second", Kind.COMPLETED));
-        assertThat(recorded).extracting(Timing::at).isSorted();
+        // A hand-on is recorded once the broker has it, by which time the next step may already
+        // have picked it up: SENT comes after the step that sent it, anywhere before the end.
+        var sent = recorded.stream().filter(timing -> timing.kind() == Kind.SENT).toList();
+        assertThat(sent).extracting(Timing::step).containsExactly("second");
+        assertThat(recorded).extracting(Timing::step, Timing::kind)
+                .filteredOn(moment -> moment.toList().get(1) != Kind.SENT)
+                .containsExactly(
+                        tuple("first", Kind.PICKED),
+                        tuple("first", Kind.CALLED),
+                        tuple("first", Kind.ANSWERED),
+                        tuple("second", Kind.PICKED),
+                        tuple("second", Kind.CALLED),
+                        tuple("second", Kind.ANSWERED),
+                        tuple("second", Kind.COMPLETED));
+        var firstAnswered = recorded.stream().filter(timing -> timing.step().equals("first")
+                && timing.kind() == Kind.ANSWERED).findFirst().orElseThrow();
+        var completed = recorded.get(recorded.size() - 1);
+        assertThat(sent.get(0).at()).isAfterOrEqualTo(firstAnswered.at()).isBeforeOrEqualTo(completed.at());
     }
 }
