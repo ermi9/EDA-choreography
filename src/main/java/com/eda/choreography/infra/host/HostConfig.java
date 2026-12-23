@@ -43,7 +43,7 @@ public class HostConfig {
     @Bean
     ServiceConsumers serviceConsumers(
             @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers,
-            @Value("${choreography.host.partitions:3}") int partitions,
+            @Value("${choreography.host.partitions}") int partitions,
             @Value("${choreography.join.default-timeout}") Duration defaultJoinTimeout,
             @Value("${choreography.loops.max-iterations}") int defaultMaxRuns,
             StepContainerFactory containers,

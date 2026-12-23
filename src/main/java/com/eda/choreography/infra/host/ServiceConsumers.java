@@ -25,12 +25,14 @@ import com.eda.choreography.domain.timing.Timings;
 import com.eda.choreography.infra.kafka.StepContainerFactory;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Stream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.NewPartitions;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.springframework.kafka.listener.MessageListenerContainer;
@@ -100,6 +102,12 @@ public class ServiceConsumers {
         return containers;
     }
 
+    /**
+     * Creates the service's topics, or gives existing ones more partitions when they have fewer
+     * than configured, so a raised concurrency takes effect. A partition is never taken away.
+     * Adding partitions moves some runs' keys to a new partition, so a run that is midway at that
+     * moment may see two of its messages handled out of turn: grow them while no runs are going.
+     */
     private void createTopics(String service) {
         try (var admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, dependencies.bootstrapServers()))) {
             var topics = Stream.of(service + ".in", service + ".compensate")
@@ -113,6 +121,16 @@ public class ServiceConsumers {
                         throw e;
                     }
                 }
+            }
+            var names = topics.stream().map(NewTopic::name).toList();
+            var grow = new HashMap<String, NewPartitions>();
+            admin.describeTopics(names).allTopicNames().get().forEach((name, found) -> {
+                if (found.partitions().size() < dependencies.partitions()) {
+                    grow.put(name, NewPartitions.increaseTo(dependencies.partitions()));
+                }
+            });
+            if (!grow.isEmpty()) {
+                admin.createPartitions(grow).all().get();
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

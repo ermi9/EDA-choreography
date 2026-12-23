@@ -65,7 +65,7 @@ class TimingFlowIT extends AbstractInfraIT {
         createTopics("first.in", "second.in", completedTopic);
         registerWithDiscovery("first", "second");
         var containers = new StepContainerFactory(
-                messages, requests, Duration.ofSeconds(2), Duration.ofSeconds(3), recorded::add, Clock.systemUTC());
+                messages, requests, Duration.ofSeconds(2), Duration.ofSeconds(3), recorded::add, Clock.systemUTC(), 1);
         for (var step : FLOW.steps()) {
             var action = new TimedStepAction(step, message -> Map.of("ok", true), recorded::add, Clock.systemUTC());
             var timedPublisher = new TimedMessagePublisher(step, publisher, recorded::add, Clock.systemUTC());

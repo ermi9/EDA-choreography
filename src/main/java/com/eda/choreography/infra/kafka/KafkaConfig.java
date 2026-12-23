@@ -139,9 +139,10 @@ public class KafkaConfig {
             ConsumerFactory<String, CompensationRequest> requests,
             @Value("${choreography.compensation.retry-for}") Duration compensationRetryFor,
             @Value("${choreography.late-binding.wait}") Duration lateBindingWait,
+            @Value("${choreography.host.concurrency}") int concurrency,
             Timings timings) {
         return new StepContainerFactory(
-                messages, requests, compensationRetryFor, lateBindingWait, timings, Clock.systemUTC());
+                messages, requests, compensationRetryFor, lateBindingWait, timings, Clock.systemUTC(), concurrency);
     }
 
     /**
