@@ -55,6 +55,11 @@ import org.springframework.util.backoff.FixedBackOff;
  * the partition for every other instance. A record that cannot be read is logged and skipped at
  * once (see {@link MessageWireFormat}).
  *
+ * <p>A service handles up to {@code concurrency} messages at once, one thread per partition of its
+ * topic. Messages are keyed by run, and a run's messages share a partition, so one run's steps,
+ * branches and timeout notices are still handled strictly in turn; only different runs overlap.
+ * A message that is being retried holds up only the runs on its own partition.
+ *
  * <p>With timing on, a step's listener records when it picked a message up (again on each retry)
  * and when it gave up on one.
  */
@@ -69,6 +74,7 @@ public class StepContainerFactory {
     private final Duration lateBindingWait;
     private final Timings timings;
     private final Clock clock;
+    private final int concurrency;
 
     /**
      * @param compensationRetryFor how long a failing compensation is retried before it is parked
@@ -79,17 +85,26 @@ public class StepContainerFactory {
             ConsumerFactory<String, CompensationRequest> requests,
             Duration compensationRetryFor,
             Duration lateBindingWait) {
-        this(messages, requests, compensationRetryFor, lateBindingWait, Timings.NONE, Clock.systemUTC());
+        this(messages, requests, compensationRetryFor, lateBindingWait, Timings.NONE, Clock.systemUTC(), 1);
     }
 
-    /** @param timings where a step's listener records picking up and giving up */
+    /**
+     * @param timings     where a step's listener records picking up and giving up
+     * @param concurrency how many messages a service handles at once; above its topic's partition
+     *                    count, the extra threads stay idle
+     */
     public StepContainerFactory(
             ConsumerFactory<String, ChoreographyMessage> messages,
             ConsumerFactory<String, CompensationRequest> requests,
             Duration compensationRetryFor,
             Duration lateBindingWait,
             Timings timings,
-            Clock clock) {
+            Clock clock,
+            int concurrency) {
+        if (concurrency < 1) {
+            throw new IllegalArgumentException("concurrency must be at least 1, was " + concurrency);
+        }
+        this.concurrency = concurrency;
         this.timings = Objects.requireNonNull(timings, "timings");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.messages = Objects.requireNonNull(messages, "messages");
@@ -154,6 +169,7 @@ public class StepContainerFactory {
 
         var container = new ConcurrentMessageListenerContainer<>(requests, properties);
         container.setBeanName("compensate-" + runner.stepId());
+        container.setConcurrency(concurrency);
         container.setCommonErrorHandler(new DefaultErrorHandler(
                 (record, exception) -> {
                     var request = (CompensationRequest) record.value();
@@ -209,6 +225,7 @@ public class StepContainerFactory {
 
         var container = new ConcurrentMessageListenerContainer<>(messages, properties);
         container.setBeanName("step-" + stepId);
+        container.setConcurrency(concurrency);
         var errorHandler = new DefaultErrorHandler(
                 (record, exception) -> {
                     time(stepId, cast(record), Kind.GAVE_UP);
