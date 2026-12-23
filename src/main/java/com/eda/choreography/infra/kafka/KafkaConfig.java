@@ -115,16 +115,20 @@ public class KafkaConfig {
 
     @Bean
     ConsumerFactory<String, ChoreographyMessage> choreographyConsumerFactory(
-            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) {
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers,
+            @Value("${choreography.kafka.session-timeout}") Duration sessionTimeout) {
         return new DefaultKafkaConsumerFactory<>(
-                consumerProperties(bootstrapServers), new StringDeserializer(), MessageWireFormat.deserializer());
+                consumerProperties(bootstrapServers, sessionTimeout),
+                new StringDeserializer(),
+                MessageWireFormat.deserializer());
     }
 
     @Bean
     ConsumerFactory<String, CompensationRequest> compensationConsumerFactory(
-            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers) {
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers,
+            @Value("${choreography.kafka.session-timeout}") Duration sessionTimeout) {
         return new DefaultKafkaConsumerFactory<>(
-                consumerProperties(bootstrapServers),
+                consumerProperties(bootstrapServers, sessionTimeout),
                 new StringDeserializer(),
                 MessageWireFormat.deserializer(CompensationRequest.class));
     }
@@ -147,9 +151,15 @@ public class KafkaConfig {
      *
      * <p>Few records are taken per poll, so that steps which each wait out a call to a slow service
      * still finish within the five minutes after which Kafka takes the partition away.
+     *
+     * <p>A driver that stops sending heartbeats (it crashed, or its machine did) loses its
+     * partitions after the session timeout, and another copy takes them up. Kafka's default is
+     * 45 s, during which that driver's steps wait; heartbeats go every third of the timeout.
      */
-    private static Map<String, Object> consumerProperties(String bootstrapServers) {
+    private static Map<String, Object> consumerProperties(String bootstrapServers, Duration sessionTimeout) {
         return Map.of(
+                ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, (int) sessionTimeout.toMillis(),
+                ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, (int) sessionTimeout.toMillis() / 3,
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
                 ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 10,
