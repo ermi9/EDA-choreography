@@ -16,6 +16,9 @@
 #   SYSTEM           engine, or temporal for the orchestrated version            (engine)
 #   TEMPORAL         the temporal-orchestrated checkout, for SYSTEM=temporal    (beside this repo)
 #
+# To compare two systems' results, with confidence intervals and the SLO checks:
+#   python3 benchmarks/speed/compare.py --ours <engine OUT> --theirs <temporal OUT> --out comparison.md
+#
 # For SYSTEM=temporal, stop the engine stack with `docker compose stop` (not down, which removes
 # the network the services share) and set ENGINE=http://localhost:8090.
 set -euo pipefail
