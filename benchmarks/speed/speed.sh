@@ -47,8 +47,9 @@ put_flow() {
 
 fresh_services() {
   docker compose -f "$SAMPLE_SERVICES/compose.yml" down -v --remove-orphans > /dev/null 2>&1
-  # Let discovery notice they are gone (about 18 s), or it marks the new ones down mid-case.
-  sleep 25
+  # Let discovery notice they are gone (about 18 s), or it marks the new ones down mid-case. The
+  # orchestrated version calls the services directly, so it has nothing to wait for.
+  [ "$SYSTEM" = temporal ] || sleep 25
   FAULTS=on docker compose -f "$SAMPLE_SERVICES/compose.yml" up -d > /dev/null 2>&1
   # Ready once a run goes through every service of the case's flow. Until discovery reports the
   # recreated services live, the engine refuses to start one.
