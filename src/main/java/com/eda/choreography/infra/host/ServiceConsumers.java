@@ -25,6 +25,7 @@ import com.eda.choreography.domain.timing.Timings;
 import com.eda.choreography.infra.kafka.StepContainerFactory;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -113,18 +114,21 @@ public class ServiceConsumers {
             var topics = Stream.of(service + ".in", service + ".compensate")
                     .map(topic -> new NewTopic(topic, dependencies.partitions(), (short) 1))
                     .toList();
-            for (var created : admin.createTopics(topics).values().values()) {
+            // Only topics that were there before can have too few partitions. One just created has
+            // enough, and the broker may not know it yet if asked right away.
+            var existing = new ArrayList<String>();
+            for (var created : admin.createTopics(topics).values().entrySet()) {
                 try {
-                    created.get();
+                    created.getValue().get();
                 } catch (ExecutionException e) {
                     if (!(e.getCause() instanceof TopicExistsException)) {
                         throw e;
                     }
+                    existing.add(created.getKey());
                 }
             }
-            var names = topics.stream().map(NewTopic::name).toList();
             var grow = new HashMap<String, NewPartitions>();
-            admin.describeTopics(names).allTopicNames().get().forEach((name, found) -> {
+            admin.describeTopics(existing).allTopicNames().get().forEach((name, found) -> {
                 if (found.partitions().size() < dependencies.partitions()) {
                     grow.put(name, NewPartitions.increaseTo(dependencies.partitions()));
                 }
