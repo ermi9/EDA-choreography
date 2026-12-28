@@ -33,6 +33,9 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
+      # Kafka answers a write before it is on disk. KAFKA_FLUSH_EVERY=1 forces each one to disk
+      # first, as a database commit does. The default is Kafka's own: leave it to the system.
+      KAFKA_LOG_FLUSH_INTERVAL_MESSAGES: ${KAFKA_FLUSH_EVERY:-9223372036854775807}
     volumes: [kafka-data:/var/lib/kafka/data]
 
   redis:
