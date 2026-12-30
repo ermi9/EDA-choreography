@@ -308,6 +308,30 @@ flowchart TB
 3. A showcase case that stops one driver in the middle of a run. It checks that the other
    participants keep working, and that the run goes on when the driver is back.
 
+## Compared with Temporal
+
+To see what giving up the orchestrator costs and brings, I wrote the same workflows a second time on
+[Temporal](https://temporal.io), in [temporal-orchestrated](https://github.com/ermi9/temporal-orchestrated).
+Both call the same services, retry and undo in the same way, and are driven by the same load script.
+
+| | This engine | Temporal |
+|---|---|---|
+| Who decides the next step | the driver of the service that just finished | a worker, from the state the server keeps |
+| Where a run's history is | in the message | in the server's database |
+| Seeing where a run is now | only that it has not ended yet | ask the server |
+| Joins and undo order | I had to build them | ordinary code in the workflow |
+| Typical checkout, one at a time | 66 ms | 157 ms |
+| Typical checkout, 20 started a second | 43 ms | 1.1 s |
+
+The engine is faster here because a step is handed on with one Kafka message, while an orchestrated
+step goes back to the server and its database each time. What Temporal gives for that time is one
+place that knows every run, and much less to build and get right.
+
+These are the middle of three rounds on one small machine, with one server and one worker, and
+Temporal is made to run on many. In an earlier test on another machine, at 20 runs a second, the engine
+was the slower one. The [full results](benchmarks/results/2026-12-28-rounds.md) say what was
+measured and how far to trust it.
+
 ## Scope
 
 **In scope:**
